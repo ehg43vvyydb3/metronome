@@ -335,7 +335,7 @@
 
 <div class="panel hidden" id="playPanel">
   <div class="row practiceHide">
-    <span class="hint">준비박 = 오디오 싱크의 박자 1마디(<span id="countInBeatsShow">4</span>박). 준비박·반복은 재생 범위마다 따로 저장된다.</span>
+    <span class="hint">준비박 = 오디오 싱크의 박자 1마디(<span id="countInBeatsShow">4</span>박). 연습 속도·준비박·반복은 재생 범위마다 따로 저장된다.</span>
   </div>
   <div id="playSettings" class="practiceHide">
     <div id="speedSection">
@@ -465,7 +465,9 @@ let currentRate = 1; // 지금 재생 중인 소스에 적용된 배속(파일�
 // 음정이 변하지 않는다. speedFiles는 아직 디코딩 안 한 File, speedBuffers는 디코딩 캐시.
 let speedFiles = new Map();    // 퍼센트(number) -> File
 let speedBuffers = new Map();  // 퍼센트(number) -> AudioBuffer
-let activeSpeed = 100;         // 지금 선택된 연습 속도(%). 100이면 원본.
+let activeSpeed = 100;         // 지금 재생에 적용된 연습 속도(%). 100이면 원본.
+let modeSpeeds = {};           // 재생 범위(전체/일부 1~5) -> 그 범위의 연습 속도(%). 없으면 100.
+let speedError = '';           // 마지막 느린 음원 디코딩 실패 메시지
 let startTime = null;
 let markMode = false;
 let tapTimes = [];
@@ -547,7 +549,7 @@ for (const key of RANGE_KEYS) {
   };
 }
 const playModeRadios = Array.from(document.querySelectorAll('input[name="playMode"]'));
-// 준비박·구간 반복은 재생 범위(전체/일부 1~5)마다 따로 둔다 — 범위를 바꾸면 그 범위의 설정이 적용된다.
+// 연습 속도·준비박·구간 반복은 재생 범위(전체/일부 1~5)마다 따로 둔다 — 범위를 바꾸면 그 범위의 설정이 적용된다.
 const MODE_KEYS = ['all', ...RANGE_KEYS];
 const modeOptionInputs = {};
 for (const key of MODE_KEYS) {
@@ -557,6 +559,7 @@ for (const key of MODE_KEYS) {
   };
 }
 function isLoopEnabled() { return modeOptionInputs[getPlayMode()].loop.checked; }
+function modeSpeed(key) { return modeSpeeds[key] ?? 100; }
 
 function status(msg) { statusEl.textContent = msg; }
 // 캔버스는 창이 좁으면 CSS(max-width:100%)로 줄어드는데 마우스 좌표(offsetX/Y)는
@@ -882,11 +885,11 @@ function saveState() {
     beatsPerBar: +beatsPerBarInput.value,
     beatUnit: +beatUnitInput.value,
     startTime: startTime,
-    practiceSpeed: activeSpeed,
     playMode: getPlayMode(),
     modeOptions: Object.fromEntries(MODE_KEYS.map(key => [key, {
       countIn: modeOptionInputs[key].countIn.checked,
-      loop: modeOptionInputs[key].loop.checked
+      loop: modeOptionInputs[key].loop.checked,
+      speed: modeSpeed(key)
     }])),
     ranges: Object.fromEntries(RANGE_KEYS.map(key => [key, {
       start: +rangeInputs[key].start.value || 1,
@@ -937,7 +940,9 @@ async function loadProjectFromFiles(song, name) {
   overviewPeaksCache = null;
   speedFiles = song.speedFiles || new Map();
   speedBuffers = new Map();
+  speedError = '';
   activeSpeed = 100;
+  modeSpeeds = {};
   let audioMsg = '오디오 없음';
   if (audioFiles.length > 0) {
     // 오디오가 여러 개면 파일명 알파벳순 첫 번째를 쓴다(선택 UI는 만들지 않았다).
@@ -982,6 +987,10 @@ async function loadProjectFromFiles(song, name) {
       const o = (saved.modeOptions && saved.modeOptions[key]) || {};
       modeOptionInputs[key].countIn.checked = o.countIn ?? oldCountIn;
       modeOptionInputs[key].loop.checked = o.loop ?? !!saved.loopEnabled;
+      // 범위별 속도가 없던 시절의 전역 값(practiceSpeed)도 똑같이 옮겨온다.
+      // 저장된 속도라도 그 speed-N 파일이 폴더에 없으면 원래 속도로 되돌린다.
+      const speed = o.speed ?? saved.practiceSpeed;
+      modeSpeeds[key] = speedFiles.has(speed) ? speed : 100;
     }
     for (const key of RANGE_KEYS) {
       const r = (saved.ranges && saved.ranges[key]) || {};
@@ -989,11 +998,11 @@ async function loadProjectFromFiles(song, name) {
       rangeInputs[key].end.value = r.end || 1;
     }
     volumeInput.value = saved.volume ?? 100;
-    // 저장된 속도라도 그 speed-N 파일이 폴더에 없으면 원래 속도로 되돌린다.
-    activeSpeed = speedFiles.has(saved.practiceSpeed) ? saved.practiceSpeed : 100;
     // 값만 세팅해서는 재생에 반영되지 않는다(실제 느린 오디오 버퍼가 아직 디코딩 안 됨).
     // 여기서 미리 디코딩해둬야 폴더를 열자마자 저장된 속도로 재생된다.
-    if (activeSpeed !== 100 && !(await ensureSpeedBuffer(activeSpeed))) {
+    // 지금 범위의 것만 디코딩한다(나머지는 그 범위를 고를 때 — 메모리를 아끼려고).
+    activeSpeed = modeSpeed(getPlayMode());
+    if (!(await ensureSpeedBuffer(activeSpeed))) {
       activeSpeed = 100; // 디코딩 실패 시(파일 손상 등) 원곡 속도로 안전하게 폴백
     }
   } else {
@@ -1996,6 +2005,7 @@ for (const radio of playModeRadios) {
       const { start0 } = getLoopBounds();
       updateMeasureDisplay(start0);
     }
+    applyModeSpeed();
   });
 }
 
@@ -2014,38 +2024,69 @@ function renderSpeedButtons() {
     btn.onclick = () => selectSpeed(pct);
     speedButtonsEl.appendChild(btn);
   }
-  speedHint.textContent = speedFiles.size === 0
+  speedHint.textContent = speedError || (speedFiles.size === 0
     ? '느린 버전이 없습니다. stretch_audio.py로 미리 만들어 폴더에 넣으면(scores/곡이름/speed-80.mp3 등, 확장자는 원본을 따릅니다) 음정 그대로 느리게 연습할 수 있습니다.'
-    : '음정은 그대로 유지됩니다(stretch_audio.py로 미리 변환해둔 파일 재생).';
+    : '음정은 그대로 유지됩니다(stretch_audio.py로 미리 변환해둔 파일 재생).');
 }
 
 // pct(100 제외)에 해당하는 느린 버전 오디오를 디코딩해서 speedBuffers에 캐시한다.
 // 이미 캐시돼 있으면 즉시 true. 파일이 없거나 디코딩에 실패하면 false.
 async function ensureSpeedBuffer(pct) {
+  speedError = '';
   if (pct === 100) return true;
   if (speedBuffers.has(pct)) return true;
   const file = speedFiles.get(pct);
   if (!file) return false;
   speedHint.textContent = `${pct}% 음원 불러오는 중...`;
+  // 디코딩 도중 다른 곡을 불러오면 speedBuffers가 교체되므로, 새 곡 캐시에 섞이지 않게 잡아둔다.
+  const buffers = speedBuffers;
   try {
     ensureAudioCtx();
-    speedBuffers.set(pct, await audioCtx.decodeAudioData(await file.arrayBuffer()));
+    buffers.set(pct, await audioCtx.decodeAudioData(await file.arrayBuffer()));
     return true;
   } catch (err) {
-    speedHint.textContent = `${pct}% 음원을 불러오지 못했습니다: ${err.message}`;
+    speedError = `${pct}% 음원을 불러오지 못했습니다: ${err.message}`;
+    speedHint.textContent = speedError;
     return false;
   }
 }
 
-async function selectSpeed(pct) {
-  if (pct !== 100 && !(await ensureSpeedBuffer(pct))) return;
+// 디코딩이 끝난 속도를 실제 재생에 적용한다.
+function applySpeed(pct) {
+  if (pct === activeSpeed) { renderSpeedButtons(); return; } // 같은 속도면 재생을 끊지 않는다
   const wasPlaying = isPlaying && playbackSource === 'measurePlay';
   if (wasPlaying) stopMeasurePlayback();
   activeSpeed = pct;
   renderSpeedButtons();
-  saveState();
   // 속도를 바꾸면 재생 중이던 소스는 버려야 하므로 지금 마디부터 다시 시작한다.
-  if (wasPlaying) startMeasurePlayback();
+  // 범위를 옮기며 바뀐 경우 지금 마디가 새 범위 밖일 수 있는데, 그때는 범위의 시작 마디로 간다.
+  if (wasPlaying) {
+    const { start0, end0 } = getLoopBounds();
+    if (displayMeasureIdx < start0 || displayMeasureIdx > end0) updateMeasureDisplay(start0);
+    startMeasurePlayback();
+  }
+}
+
+// 속도 버튼: 지금 선택된 재생 범위의 속도를 바꾼다.
+async function selectSpeed(pct) {
+  const key = getPlayMode();
+  const buffers = speedBuffers;
+  if (!(await ensureSpeedBuffer(pct))) { renderSpeedButtons(); return; }
+  if (buffers !== speedBuffers) return; // 디코딩 도중 다른 곡을 불러왔다
+  modeSpeeds[key] = pct;
+  saveState();
+  // 디코딩 도중 범위를 또 바꿨으면 저장만 하고, 재생에는 지금 범위의 속도를 그대로 둔다.
+  if (getPlayMode() === key) applySpeed(pct);
+}
+
+// 재생 범위를 바꿨을 때: 그 범위에 저장된 속도로 전환한다.
+async function applyModeSpeed() {
+  const key = getPlayMode();
+  const buffers = speedBuffers;
+  const pct = modeSpeed(key);
+  const ok = await ensureSpeedBuffer(pct);
+  if (buffers !== speedBuffers || getPlayMode() !== key) return; // 디코딩 도중 곡이나 범위가 또 바뀌었다
+  applySpeed(ok ? pct : 100); // 실패하면(파일 손상 등) 원곡 속도로 폴백
 }
 for (const key of MODE_KEYS) {
   modeOptionInputs[key].countIn.addEventListener('change', saveState);
