@@ -172,6 +172,15 @@
       <button id="removeRangeBtn">− 마지막 구간 삭제</button>
     </div>
   </div>
+  <div class="modeRow" style="margin-top:8px">
+    <label>재생 순서</label>
+    <input type="text" id="playOrder" style="width:300px" placeholder="비우면 1번부터 끝까지">
+    <span id="playOrderError" style="color:#c0392b; font-size:13px"></span>
+  </div>
+  <p class="hint" style="margin-top:2px">
+    반복 기호가 있으면 실제로 연주하는 마디 순서를 적으세요. 예: 5~8 반복 → <code>1-8, 5-</code> /
+    1~4 반복 + 2번 엔딩이 5 → <code>1-4, 1-3, 5-</code> ("5-"는 5번부터 끝까지)
+  </p>
   <div id="playControls">
     <div>
       <button id="startStop">시작</button>
@@ -389,6 +398,41 @@ function setPlayMode(value) {
   radio.checked = true;
 }
 
+// 재생 순서: 반복 기호는 자동으로 읽지 않고, 사용자가 연주 순서를 "1-8, 5-8, 9-"처럼 직접 적는다.
+// 결과는 악보 마디 인덱스(0부터)의 배열. 비어 있으면 1번부터 끝까지 순서대로.
+const playOrderInput = document.getElementById('playOrder');
+const playOrderErrorEl = document.getElementById('playOrderError');
+
+function parsePlayOrder(text, n) {
+  const seq = [];
+  for (const raw of text.split(',')) {
+    const token = raw.trim();
+    if (!token) continue;
+    const m = token.match(/^(\d+)\s*(?:[-~]\s*(\d*))?$/);
+    if (!m) return { error: `"${token}"을(를) 읽을 수 없습니다 (예: 1-8, 5-8, 9-)` };
+    const a = +m[1];
+    const b = m[2] === undefined ? a : (m[2] === '' ? n : +m[2]);
+    if (a < 1 || b > n || a > b) return { error: `"${token}": 1~${n} 사이, 앞 번호 ≤ 뒤 번호여야 합니다` };
+    for (let i = a; i <= b; i++) seq.push(i - 1);
+  }
+  if (seq.length === 0) for (let i = 0; i < n; i++) seq.push(i);
+  return { seq };
+}
+
+function checkPlayOrder() {
+  const r = parsePlayOrder(playOrderInput.value, measures.length);
+  playOrderErrorEl.textContent = r.error || '';
+  return r;
+}
+
+playOrderInput.addEventListener('change', () => { checkPlayOrder(); saveState(); });
+
+// 재생 범위가 시작되는 순서상 위치: 범위 시작 마디가 처음 나오는 곳(없으면 범위 안 첫 마디).
+function seqStartPos(seq, start0, end0) {
+  const i = seq.indexOf(start0);
+  return i >= 0 ? i : seq.findIndex(m => m >= start0 && m <= end0);
+}
+
 function isCountInEnabled() { return modeOptionInputs[getPlayMode()].countIn.checked; }
 function isLoopEnabled() { return modeOptionInputs[getPlayMode()].loop.checked; }
 
@@ -474,6 +518,7 @@ function saveState() {
     }])),
     volume: +volumeInput.value,
     clickSound: clickSoundSelect.value,
+    playOrder: playOrderInput.value,
     lines: lines
   };
   localStorage.setItem(storageKey(), JSON.stringify(data));
@@ -553,6 +598,7 @@ async function loadPagesFromFiles(files, name) {
     volumeInput.value = saved.volume ?? 100;
     volumeValue.textContent = volumeInput.value + '%';
     clickSoundSelect.value = saved.clickSound ?? 'sine';
+    playOrderInput.value = saved.playOrder || '';
     status(`[${songName}] 기존 마디 정보를 불러왔습니다 (${lines.length}줄, ${totalMeasures()}마디)`);
   } else {
     lines = [];
@@ -562,6 +608,7 @@ async function loadPagesFromFiles(files, name) {
     setPlayMode('all');
     modeOptionInputs.all.countIn.checked = false;
     modeOptionInputs.all.loop.checked = false;
+    playOrderInput.value = '';
     showModeBpm();
     status(`[${songName}] 새 곡입니다. 마디를 지정해주세요.`);
   }
@@ -1365,6 +1412,7 @@ function setMode(m) {
       end.max = measures.length;
       if (!end.value || +end.value > measures.length) end.value = measures.length;
     }
+    checkPlayOrder();
     renderPlayWindow();
   }
 }
@@ -1382,6 +1430,8 @@ let timerId = null;
 let subIdx = 0;
 let beatInMeasure = 0;
 let measureIdx = 0;
+let playSeq = [];  // 이번 재생의 연주 순서(악보 마디 인덱스 배열)
+let seqPos = 0;    // playSeq 안에서 지금 위치 — measureIdx는 언제나 playSeq[seqPos]
 let leadInRemaining = 0;
 let leadInTotal = 0;
 let leadInBlinkOn = true;
@@ -1473,12 +1523,16 @@ function nextNote() {
       if (leadInRemaining > 0) {
         leadInRemaining--;
       } else {
-        measureIdx++;
-        if (measures.length > 0) {
-          const { start0, end0 } = getLoopBounds();
-          if (measureIdx > end0) {
-            measureIdx = isLoopEnabled() ? start0 : measures.length;
-          }
+        // 재생 순서를 따라 다음 마디로. 다음 마디가 재생 범위 밖(또는 순서의 끝)이면 반복하거나 멈춘다.
+        seqPos++;
+        const { start0, end0 } = getLoopBounds();
+        const next = playSeq[seqPos];
+        if (next === undefined || next < start0 || next > end0) {
+          const loopPos = isLoopEnabled() ? seqStartPos(playSeq, start0, end0) : -1;
+          if (loopPos >= 0) { seqPos = loopPos; measureIdx = playSeq[seqPos]; }
+          else measureIdx = measures.length;
+        } else {
+          measureIdx = next;
         }
       }
     }
@@ -1504,10 +1558,16 @@ function startPlayback() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   computeMeasures();
   if (measures.length === 0) { alert('마디가 없습니다.'); return; }
-  isPlaying = true;
-  measureIdx = displayMeasureIdx;
+  const order = checkPlayOrder();
+  if (order.error) { alert('재생 순서를 확인해주세요: ' + order.error); return; }
+  playSeq = order.seq;
   const { start0, end0 } = getLoopBounds();
-  if (measureIdx < start0 || measureIdx > end0) measureIdx = start0;
+  // 지금 마디가 순서에 처음 나오는 곳에서 시작한다(범위 밖이거나 순서에 없으면 범위 시작부터).
+  seqPos = displayMeasureIdx >= start0 && displayMeasureIdx <= end0 ? playSeq.indexOf(displayMeasureIdx) : -1;
+  if (seqPos < 0) seqPos = seqStartPos(playSeq, start0, end0);
+  if (seqPos < 0) { alert('재생 순서에 이 재생 범위의 마디가 없습니다.'); return; }
+  isPlaying = true;
+  measureIdx = playSeq[seqPos];
   beatInMeasure = 0;
   subIdx = 0;
   leadInTotal = isCountInEnabled() ? Math.max(1, +leadInInput.value || 1) : 0;
