@@ -349,85 +349,10 @@
         <label style="width:auto"><input type="checkbox" data-countin="all" checked> 준비박</label>
         <label style="width:auto"><input type="checkbox" data-loop="all"> 반복</label>
       </div>
+      <div id="rangeRows"></div>
       <div class="modeRow">
-        <label><input type="radio" name="playMode" value="once1"> 일부 재생 1</label>
-        <label style="width:auto"><input type="checkbox" data-countin="once1" checked> 준비박</label>
-        <label style="width:auto"><input type="checkbox" data-loop="once1"> 반복</label>
-        <input type="number" data-range-start="once1" min="1" value="1" class="narrow">
-        <button data-set-start="once1">현재→시작</button>
-        ~
-        <input type="number" data-range-end="once1" min="1" value="1" class="narrow">
-        <button data-set-end="once1">현재→끝</button>
-      </div>
-      <div class="modeRow">
-        <label><input type="radio" name="playMode" value="once2"> 일부 재생 2</label>
-        <label style="width:auto"><input type="checkbox" data-countin="once2" checked> 준비박</label>
-        <label style="width:auto"><input type="checkbox" data-loop="once2"> 반복</label>
-        <input type="number" data-range-start="once2" min="1" value="1" class="narrow">
-        <button data-set-start="once2">현재→시작</button>
-        ~
-        <input type="number" data-range-end="once2" min="1" value="1" class="narrow">
-        <button data-set-end="once2">현재→끝</button>
-      </div>
-      <div class="modeRow">
-        <label><input type="radio" name="playMode" value="once3"> 일부 재생 3</label>
-        <label style="width:auto"><input type="checkbox" data-countin="once3" checked> 준비박</label>
-        <label style="width:auto"><input type="checkbox" data-loop="once3"> 반복</label>
-        <input type="number" data-range-start="once3" min="1" value="1" class="narrow">
-        <button data-set-start="once3">현재→시작</button>
-        ~
-        <input type="number" data-range-end="once3" min="1" value="1" class="narrow">
-        <button data-set-end="once3">현재→끝</button>
-      </div>
-      <div class="modeRow">
-        <label><input type="radio" name="playMode" value="once4"> 일부 재생 4</label>
-        <label style="width:auto"><input type="checkbox" data-countin="once4" checked> 준비박</label>
-        <label style="width:auto"><input type="checkbox" data-loop="once4"> 반복</label>
-        <input type="number" data-range-start="once4" min="1" value="1" class="narrow">
-        <button data-set-start="once4">현재→시작</button>
-        ~
-        <input type="number" data-range-end="once4" min="1" value="1" class="narrow">
-        <button data-set-end="once4">현재→끝</button>
-      </div>
-      <div class="modeRow">
-        <label><input type="radio" name="playMode" value="once5"> 일부 재생 5</label>
-        <label style="width:auto"><input type="checkbox" data-countin="once5" checked> 준비박</label>
-        <label style="width:auto"><input type="checkbox" data-loop="once5"> 반복</label>
-        <input type="number" data-range-start="once5" min="1" value="1" class="narrow">
-        <button data-set-start="once5">현재→시작</button>
-        ~
-        <input type="number" data-range-end="once5" min="1" value="1" class="narrow">
-        <button data-set-end="once5">현재→끝</button>
-      </div>
-      <div class="modeRow">
-        <label><input type="radio" name="playMode" value="once6"> 일부 재생 6</label>
-        <label style="width:auto"><input type="checkbox" data-countin="once6" checked> 준비박</label>
-        <label style="width:auto"><input type="checkbox" data-loop="once6"> 반복</label>
-        <input type="number" data-range-start="once6" min="1" value="1" class="narrow">
-        <button data-set-start="once6">현재→시작</button>
-        ~
-        <input type="number" data-range-end="once6" min="1" value="1" class="narrow">
-        <button data-set-end="once6">현재→끝</button>
-      </div>
-      <div class="modeRow">
-        <label><input type="radio" name="playMode" value="once7"> 일부 재생 7</label>
-        <label style="width:auto"><input type="checkbox" data-countin="once7" checked> 준비박</label>
-        <label style="width:auto"><input type="checkbox" data-loop="once7"> 반복</label>
-        <input type="number" data-range-start="once7" min="1" value="1" class="narrow">
-        <button data-set-start="once7">현재→시작</button>
-        ~
-        <input type="number" data-range-end="once7" min="1" value="1" class="narrow">
-        <button data-set-end="once7">현재→끝</button>
-      </div>
-      <div class="modeRow">
-        <label><input type="radio" name="playMode" value="once8"> 일부 재생 8</label>
-        <label style="width:auto"><input type="checkbox" data-countin="once8" checked> 준비박</label>
-        <label style="width:auto"><input type="checkbox" data-loop="once8"> 반복</label>
-        <input type="number" data-range-start="once8" min="1" value="1" class="narrow">
-        <button data-set-start="once8">현재→시작</button>
-        ~
-        <input type="number" data-range-end="once8" min="1" value="1" class="narrow">
-        <button data-set-end="once8">현재→끝</button>
+        <button id="addRangeBtn">+ 구간 추가</button>
+        <button id="removeRangeBtn">− 마지막 구간 삭제</button>
       </div>
     </div>
   </div>
@@ -496,7 +421,7 @@ let currentRate = 1; // 지금 재생 중인 소스에 적용된 배속(파일�
 let speedFiles = new Map();    // 퍼센트(number) -> File
 let speedBuffers = new Map();  // 퍼센트(number) -> AudioBuffer
 let activeSpeed = 100;         // 지금 재생에 적용된 연습 속도(%). 100이면 원본.
-let modeSpeeds = {};           // 재생 범위(전체/일부 1~8) -> 그 범위의 연습 속도(%). 없으면 100.
+let modeSpeeds = {};           // 재생 범위(전체/일부 N) -> 그 범위의 연습 속도(%). 없으면 100.
 let speedError = '';           // 마지막 느린 음원 디코딩 실패 메시지
 let startTime = null;
 let markMode = false;
@@ -570,24 +495,107 @@ const beatBoxesEl = document.getElementById('beatBoxes');
 const speedButtonsEl = document.getElementById('speedButtons');
 const speedHint = document.getElementById('speedHint');
 
-const RANGE_KEYS = ['once1', 'once2', 'once3', 'once4', 'once5', 'once6', 'once7', 'once8'];
+// 연습 속도·준비박·구간 반복은 재생 범위(전체/일부 N)마다 따로 둔다 — 범위를 바꾸면 그 범위의 설정이 적용된다.
+// 일부 재생 줄은 개수를 늘리고 줄일 수 있어서 JS로 만든다(키는 once1, once2, ... 순서).
+// 기본 8개 = 개수 조절이 생기기 전 고정 개수(rangeCount가 없는 예전 저장값도 8개로 열린다).
+const DEFAULT_RANGE_COUNT = 8;
+const RANGE_KEYS = [];
 const rangeInputs = {};
-for (const key of RANGE_KEYS) {
-  rangeInputs[key] = {
-    start: document.querySelector(`[data-range-start="${key}"]`),
-    end: document.querySelector(`[data-range-end="${key}"]`)
-  };
+const modeOptionInputs = {
+  all: {
+    countIn: document.querySelector('[data-countin="all"]'),
+    loop: document.querySelector('[data-loop="all"]')
+  }
+};
+const rangeRowsEl = document.getElementById('rangeRows');
+modeOptionInputs.all.countIn.addEventListener('change', saveState);
+modeOptionInputs.all.loop.addEventListener('change', saveState);
+document.querySelector('input[name="playMode"][value="all"]').addEventListener('change', onPlayModeChange);
+
+function onPlayModeChange() {
+  saveState();
+  if (!isPlaying && measures.length > 0) {
+    const { start0 } = getLoopBounds();
+    updateMeasureDisplay(start0);
+  }
+  applyModeSpeed();
 }
-const playModeRadios = Array.from(document.querySelectorAll('input[name="playMode"]'));
-// 연습 속도·준비박·구간 반복은 재생 범위(전체/일부 1~8)마다 따로 둔다 — 범위를 바꾸면 그 범위의 설정이 적용된다.
-const MODE_KEYS = ['all', ...RANGE_KEYS];
-const modeOptionInputs = {};
-for (const key of MODE_KEYS) {
+
+function onRangeEdited() {
+  saveState();
+  if (mode === 'play') renderPlayWindow();
+}
+
+function addRangeRow() {
+  const n = RANGE_KEYS.length + 1;
+  const key = 'once' + n;
+  const row = document.createElement('div');
+  row.className = 'modeRow';
+  row.innerHTML = `
+    <label><input type="radio" name="playMode" value="${key}"> 일부 재생 ${n}</label>
+    <label style="width:auto"><input type="checkbox" data-countin checked> 준비박</label>
+    <label style="width:auto"><input type="checkbox" data-loop> 반복</label>
+    <input type="number" data-start min="1" value="1" class="narrow">
+    <button data-set-start>현재→시작</button>
+    ~
+    <input type="number" data-end min="1" value="1" class="narrow">
+    <button data-set-end>현재→끝</button>`;
+  rangeRowsEl.appendChild(row);
+
+  const start = row.querySelector('[data-start]');
+  const end = row.querySelector('[data-end]');
+  if (measures.length > 0) { start.max = measures.length; end.max = measures.length; }
+  rangeInputs[key] = { row, start, end };
   modeOptionInputs[key] = {
-    countIn: document.querySelector(`[data-countin="${key}"]`),
-    loop: document.querySelector(`[data-loop="${key}"]`)
+    countIn: row.querySelector('[data-countin]'),
+    loop: row.querySelector('[data-loop]')
   };
+  RANGE_KEYS.push(key);
+
+  row.querySelector('input[type=radio]').addEventListener('change', onPlayModeChange);
+  modeOptionInputs[key].countIn.addEventListener('change', saveState);
+  modeOptionInputs[key].loop.addEventListener('change', saveState);
+  start.addEventListener('change', onRangeEdited);
+  end.addEventListener('change', onRangeEdited);
+  row.querySelector('[data-set-start]').onclick = () => { start.value = displayMeasureIdx + 1; onRangeEdited(); };
+  row.querySelector('[data-set-end]').onclick = () => { end.value = displayMeasureIdx + 1; onRangeEdited(); };
 }
+
+// 저장(saveState)은 부르지 않는다 — 곡을 불러오는 도중(setRangeCount)에 부르면
+// 아직 이전 곡의 상태가 남아 있는 채로 새 곡 키에 덮어써지기 때문이다.
+function removeLastRangeRow() {
+  const key = RANGE_KEYS.pop();
+  if (!key) return;
+  if (getPlayMode() === key) setPlayMode('all');
+  rangeInputs[key].row.remove();
+  delete rangeInputs[key];
+  delete modeOptionInputs[key];
+  delete modeSpeeds[key];
+}
+
+function setRangeCount(n) {
+  while (RANGE_KEYS.length > 0) removeLastRangeRow();
+  for (let i = 0; i < n; i++) addRangeRow();
+}
+
+document.getElementById('addRangeBtn').onclick = () => {
+  addRangeRow();
+  // 곡을 불러오는 도중엔 measures가 이전 곡 것일 수 있어 addRangeRow 기본값은 1~1이고,
+  // 버튼으로 추가할 때만 끝을 곡의 마지막 마디로 채운다.
+  if (measures.length > 0) rangeInputs[RANGE_KEYS[RANGE_KEYS.length - 1]].end.value = measures.length;
+  saveState();
+};
+document.getElementById('removeRangeBtn').onclick = () => {
+  if (RANGE_KEYS.length === 0) return;
+  const removedSelected = getPlayMode() === RANGE_KEYS[RANGE_KEYS.length - 1];
+  removeLastRangeRow();
+  // 선택 중이던 줄이면 'all'로 바뀌었으니 표시 위치와 속도도 그 범위에 맞춘다(저장 포함).
+  if (removedSelected) onPlayModeChange();
+  else saveState();
+  if (mode === 'play') renderPlayWindow();
+};
+
+setRangeCount(DEFAULT_RANGE_COUNT);
 function isLoopEnabled() { return modeOptionInputs[getPlayMode()].loop.checked; }
 function modeSpeed(key) { return modeSpeeds[key] ?? 100; }
 
@@ -604,11 +612,12 @@ function canvasPoint(el, e) {
 }
 function clampBpm(v) { return Math.min(300, Math.max(20, v)); }
 function getPlayMode() {
-  const checked = playModeRadios.find(r => r.checked);
+  const checked = document.querySelector('input[name="playMode"]:checked');
   return checked ? checked.value : 'all';
 }
 function setPlayMode(value) {
-  const radio = playModeRadios.find(r => r.value === value) || playModeRadios[0];
+  const radio = document.querySelector(`input[name="playMode"][value="${value}"]`)
+    || document.querySelector('input[name="playMode"][value="all"]');
   radio.checked = true;
 }
 function getLoopBounds() {
@@ -916,7 +925,8 @@ function saveState() {
     beatUnit: +beatUnitInput.value,
     startTime: startTime,
     playMode: getPlayMode(),
-    modeOptions: Object.fromEntries(MODE_KEYS.map(key => [key, {
+    rangeCount: RANGE_KEYS.length,
+    modeOptions: Object.fromEntries(Object.keys(modeOptionInputs).map(key => [key, {
       countIn: modeOptionInputs[key].countIn.checked,
       loop: modeOptionInputs[key].loop.checked,
       speed: modeSpeed(key)
@@ -1009,11 +1019,12 @@ async function loadProjectFromFiles(song, name) {
     // 분모가 없던 시절 저장값은 전부 4분음표 기준이었다(타이밍이 그대로 유지된다).
     beatUnitInput.value = saved.beatUnit ?? 4;
     startTime = audioBuffer ? (saved.startTime ?? 0) : null;
+    setRangeCount(saved.rangeCount ?? DEFAULT_RANGE_COUNT);
     setPlayMode(saved.playMode || 'all');
     // 범위별 설정이 없던 시절의 전역 값(countInEnabled/loopEnabled, 더 예전엔 준비박 개수)은
     // 모든 범위에 똑같이 옮겨온다.
     const oldCountIn = saved.countInEnabled ?? ((saved.countInBeats ?? 0) > 0);
-    for (const key of MODE_KEYS) {
+    for (const key of Object.keys(modeOptionInputs)) {
       const o = (saved.modeOptions && saved.modeOptions[key]) || {};
       modeOptionInputs[key].countIn.checked = o.countIn ?? (saved.modeOptions ? true : oldCountIn);
       modeOptionInputs[key].loop.checked = o.loop ?? !!saved.loopEnabled;
@@ -1040,15 +1051,11 @@ async function loadProjectFromFiles(song, name) {
     beatsPerBarInput.value = 4;
     beatUnitInput.value = 4;
     startTime = audioBuffer ? 0 : null;
+    // 새로 만든 줄은 준비박 켬·반복 끔·1~1 마디가 기본값이다.
+    setRangeCount(DEFAULT_RANGE_COUNT);
     setPlayMode('all');
-    for (const key of MODE_KEYS) {
-      modeOptionInputs[key].countIn.checked = true;
-      modeOptionInputs[key].loop.checked = false;
-    }
-    for (const key of RANGE_KEYS) {
-      rangeInputs[key].start.value = 1;
-      rangeInputs[key].end.value = 1;
-    }
+    modeOptionInputs.all.countIn.checked = true;
+    modeOptionInputs.all.loop.checked = false;
     volumeInput.value = 100;
     activeSpeed = 100; // 기본은 원래 속도 = 오디오 싱크의 BPM
   }
@@ -2014,31 +2021,6 @@ playCanvas.onclick = (e) => {
   updateMeasureDisplay(idx);
 };
 
-for (const key of RANGE_KEYS) {
-  document.querySelector(`[data-set-start="${key}"]`).onclick = () => {
-    rangeInputs[key].start.value = displayMeasureIdx + 1;
-    saveState();
-    if (mode === 'play') renderPlayWindow();
-  };
-  document.querySelector(`[data-set-end="${key}"]`).onclick = () => {
-    rangeInputs[key].end.value = displayMeasureIdx + 1;
-    saveState();
-    if (mode === 'play') renderPlayWindow();
-  };
-  rangeInputs[key].start.addEventListener('change', () => { saveState(); if (mode === 'play') renderPlayWindow(); });
-  rangeInputs[key].end.addEventListener('change', () => { saveState(); if (mode === 'play') renderPlayWindow(); });
-}
-for (const radio of playModeRadios) {
-  radio.addEventListener('change', () => {
-    saveState();
-    if (!isPlaying && measures.length > 0) {
-      const { start0 } = getLoopBounds();
-      updateMeasureDisplay(start0);
-    }
-    applyModeSpeed();
-  });
-}
-
 // 연습 속도 버튼은 폴더에 실제로 있는 speed-N 파일에서 만든다.
 // 임의의 속도를 즉석에서 만들 수 없으니(그러려면 음정이 변하는 playbackRate뿐),
 // 미리 변환해둔 것만 고를 수 있게 하는 게 정직하고 헷갈리지 않는다.
@@ -2117,10 +2099,6 @@ async function applyModeSpeed() {
   const ok = await ensureSpeedBuffer(pct);
   if (buffers !== speedBuffers || getPlayMode() !== key) return; // 디코딩 도중 곡이나 범위가 또 바뀌었다
   applySpeed(ok ? pct : 100); // 실패하면(파일 손상 등) 원곡 속도로 폴백
-}
-for (const key of MODE_KEYS) {
-  modeOptionInputs[key].countIn.addEventListener('change', saveState);
-  modeOptionInputs[key].loop.addEventListener('change', saveState);
 }
 
 // ===== 마디 기반 재생 시작/정지 + rAF 루프 =====

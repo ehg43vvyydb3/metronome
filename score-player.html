@@ -80,7 +80,7 @@
 
 <div class="twoCol">
 <fieldset>
-  <legend>BPM</legend>
+  <legend>BPM <span id="bpmModeLabel">(전체 재생)</span></legend>
   <button id="bpmMinus5">-5</button>
   <button id="bpmMinus1">-1</button>
   <input type="number" id="bpm" value="105" min="20" max="300">
@@ -101,7 +101,7 @@
   </select>
   <br>
   <label>준비마디</label>
-  <input type="number" id="leadInMeasures" value="0" min="0" max="4">
+  <input type="number" id="leadInMeasures" value="1" min="1" max="4">
 </fieldset>
 </div>
 
@@ -159,52 +159,17 @@
     <input type="number" id="measureJumpInput" min="1" value="1" style="width:50px">
     / <span id="measureTotal">0</span>
   </div>
+  <p class="hint">준비박 = 위 "준비마디" 수만큼. BPM·준비박·반복은 재생 범위마다 따로 저장됩니다(위 BPM 칸은 지금 선택된 범위의 값).</p>
   <div id="playModeRows">
     <div class="modeRow">
-      <label style="width:auto"><input type="checkbox" id="loopEnabled"> 구간 반복</label>
-    </div>
-    <div class="modeRow">
       <label><input type="radio" name="playMode" value="all" checked> 전체 재생</label>
+      <label style="width:auto"><input type="checkbox" data-countin="all"> 준비박</label>
+      <label style="width:auto"><input type="checkbox" data-loop="all"> 반복</label>
     </div>
+    <div id="rangeRows"></div>
     <div class="modeRow">
-      <label><input type="radio" name="playMode" value="once1"> 일부 재생 1</label>
-      <input type="number" data-range-start="once1" min="1" value="1" style="width:50px">
-      <button data-set-start="once1">현재→시작</button>
-      ~
-      <input type="number" data-range-end="once1" min="1" value="1" style="width:50px">
-      <button data-set-end="once1">현재→끝</button>
-    </div>
-    <div class="modeRow">
-      <label><input type="radio" name="playMode" value="once2"> 일부 재생 2</label>
-      <input type="number" data-range-start="once2" min="1" value="1" style="width:50px">
-      <button data-set-start="once2">현재→시작</button>
-      ~
-      <input type="number" data-range-end="once2" min="1" value="1" style="width:50px">
-      <button data-set-end="once2">현재→끝</button>
-    </div>
-    <div class="modeRow">
-      <label><input type="radio" name="playMode" value="once3"> 일부 재생 3</label>
-      <input type="number" data-range-start="once3" min="1" value="1" style="width:50px">
-      <button data-set-start="once3">현재→시작</button>
-      ~
-      <input type="number" data-range-end="once3" min="1" value="1" style="width:50px">
-      <button data-set-end="once3">현재→끝</button>
-    </div>
-    <div class="modeRow">
-      <label><input type="radio" name="playMode" value="once4"> 일부 재생 4</label>
-      <input type="number" data-range-start="once4" min="1" value="1" style="width:50px">
-      <button data-set-start="once4">현재→시작</button>
-      ~
-      <input type="number" data-range-end="once4" min="1" value="1" style="width:50px">
-      <button data-set-end="once4">현재→끝</button>
-    </div>
-    <div class="modeRow">
-      <label><input type="radio" name="playMode" value="once5"> 일부 재생 5</label>
-      <input type="number" data-range-start="once5" min="1" value="1" style="width:50px">
-      <button data-set-start="once5">현재→시작</button>
-      ~
-      <input type="number" data-range-end="once5" min="1" value="1" style="width:50px">
-      <button data-set-end="once5">현재→끝</button>
+      <button id="addRangeBtn">+ 구간 추가</button>
+      <button id="removeRangeBtn">− 마지막 구간 삭제</button>
     </div>
   </div>
   <span id="beatIndicator"></span>
@@ -282,50 +247,141 @@ const lineCountEl = document.getElementById('lineCount');
 const measureLabelEl = document.getElementById('measureLabel');
 const measureJumpInput = document.getElementById('measureJumpInput');
 const measureTotalEl = document.getElementById('measureTotal');
-const loopEnabledInput = document.getElementById('loopEnabled');
-loopEnabledInput.addEventListener('change', saveState);
-
-const RANGE_KEYS = ['once1', 'once2', 'once3', 'once4', 'once5'];
+// 일부 재생 줄은 개수를 늘리고 줄일 수 있어서 JS로 만든다(키는 once1, once2, ... 순서).
+// 준비박·반복은 재생 범위(전체/일부 N)마다 따로 두고 따로 저장한다 — 지금 선택된 범위의 값만 적용된다.
+const DEFAULT_RANGE_COUNT = 5;
+const RANGE_KEYS = [];
 const rangeInputs = {};
-for (const key of RANGE_KEYS) {
-  rangeInputs[key] = {
-    start: document.querySelector(`[data-range-start="${key}"]`),
-    end: document.querySelector(`[data-range-end="${key}"]`)
-  };
-  document.querySelector(`[data-set-start="${key}"]`).onclick = () => {
-    rangeInputs[key].start.value = displayMeasureIdx + 1;
-    saveState();
-    if (mode === 'play') renderPlayWindow();
-  };
-  document.querySelector(`[data-set-end="${key}"]`).onclick = () => {
-    rangeInputs[key].end.value = displayMeasureIdx + 1;
-    saveState();
-    if (mode === 'play') renderPlayWindow();
-  };
-  rangeInputs[key].start.addEventListener('change', () => { saveState(); if (mode === 'play') renderPlayWindow(); });
-  rangeInputs[key].end.addEventListener('change', () => { saveState(); if (mode === 'play') renderPlayWindow(); });
+const modeOptionInputs = {
+  all: {
+    countIn: document.querySelector('[data-countin="all"]'),
+    loop: document.querySelector('[data-loop="all"]')
+  }
+};
+const rangeRowsEl = document.getElementById('rangeRows');
+modeOptionInputs.all.countIn.addEventListener('change', saveState);
+modeOptionInputs.all.loop.addEventListener('change', saveState);
+document.querySelector('input[name="playMode"][value="all"]').addEventListener('change', onPlayModeChange);
+
+// BPM도 재생 범위마다 따로 둔다. 위쪽 BPM 입력칸은 지금 선택된 범위의 값을 보여주고 고친다
+// (재생은 언제나 입력칸 값을 읽으므로, 재생 중에 범위를 바꾸면 그 범위의 BPM으로 바로 바뀐다).
+const bpmModeLabelEl = document.getElementById('bpmModeLabel');
+const modeBpms = { all: +bpmInput.value };
+
+function modeLabel(key) {
+  return key === 'all' ? '전체 재생' : '일부 재생 ' + key.slice('once'.length);
 }
 
-const playModeRadios = Array.from(document.querySelectorAll('input[name="playMode"]'));
-for (const radio of playModeRadios) {
-  radio.addEventListener('change', () => {
-    saveState();
-    if (!isPlaying && measures.length > 0) {
-      const { start0 } = getLoopBounds();
-      updateMeasureDisplay(start0);
-    }
-  });
+function showModeBpm() {
+  const key = getPlayMode();
+  bpmInput.value = modeBpms[key] ?? modeBpms.all;
+  bpmModeLabelEl.textContent = `(${modeLabel(key)})`;
 }
+
+function setModeBpm(v) {
+  bpmInput.value = clampBpm(v);
+  modeBpms[getPlayMode()] = +bpmInput.value;
+  saveState();
+}
+
+function onPlayModeChange() {
+  showModeBpm();
+  saveState();
+  if (!isPlaying && measures.length > 0) {
+    const { start0 } = getLoopBounds();
+    updateMeasureDisplay(start0);
+  }
+}
+
+function onRangeEdited() {
+  saveState();
+  if (mode === 'play') renderPlayWindow();
+}
+
+function addRangeRow() {
+  const n = RANGE_KEYS.length + 1;
+  const key = 'once' + n;
+  const row = document.createElement('div');
+  row.className = 'modeRow';
+  row.innerHTML = `
+    <label><input type="radio" name="playMode" value="${key}"> 일부 재생 ${n}</label>
+    <label style="width:auto"><input type="checkbox" data-countin> 준비박</label>
+    <label style="width:auto"><input type="checkbox" data-loop> 반복</label>
+    <input type="number" data-start min="1" value="1" style="width:50px">
+    <button data-set-start>현재→시작</button>
+    ~
+    <input type="number" data-end min="1" value="1" style="width:50px">
+    <button data-set-end>현재→끝</button>`;
+  rangeRowsEl.appendChild(row);
+
+  const start = row.querySelector('[data-start]');
+  const end = row.querySelector('[data-end]');
+  if (measures.length > 0) { start.max = measures.length; end.max = measures.length; }
+  rangeInputs[key] = { row, start, end };
+  modeOptionInputs[key] = {
+    countIn: row.querySelector('[data-countin]'),
+    loop: row.querySelector('[data-loop]')
+  };
+  modeBpms[key] = modeBpms.all; // 새 구간은 전체 재생 BPM에서 시작
+  RANGE_KEYS.push(key);
+
+  row.querySelector('input[type=radio]').addEventListener('change', onPlayModeChange);
+  modeOptionInputs[key].countIn.addEventListener('change', saveState);
+  modeOptionInputs[key].loop.addEventListener('change', saveState);
+  start.addEventListener('change', onRangeEdited);
+  end.addEventListener('change', onRangeEdited);
+  row.querySelector('[data-set-start]').onclick = () => { start.value = displayMeasureIdx + 1; onRangeEdited(); };
+  row.querySelector('[data-set-end]').onclick = () => { end.value = displayMeasureIdx + 1; onRangeEdited(); };
+}
+
+// 저장(saveState)은 부르지 않는다 — 곡을 불러오는 도중(setRangeCount)에 부르면
+// 아직 이전 곡의 lines가 남아 있는 상태로 새 곡 키에 덮어써지기 때문이다.
+function removeLastRangeRow() {
+  const key = RANGE_KEYS.pop();
+  if (!key) return;
+  if (getPlayMode() === key) setPlayMode('all');
+  rangeInputs[key].row.remove();
+  delete rangeInputs[key];
+  delete modeOptionInputs[key];
+  delete modeBpms[key];
+}
+
+function setRangeCount(n) {
+  while (RANGE_KEYS.length > 0) removeLastRangeRow();
+  for (let i = 0; i < n; i++) addRangeRow();
+}
+
+document.getElementById('addRangeBtn').onclick = () => {
+  addRangeRow();
+  // 곡을 불러오는 도중엔 measures가 이전 곡 것일 수 있어 addRangeRow 기본값은 1~1이고,
+  // 버튼으로 추가할 때만 끝을 곡의 마지막 마디로 채운다.
+  if (measures.length > 0) rangeInputs[RANGE_KEYS[RANGE_KEYS.length - 1]].end.value = measures.length;
+  saveState();
+};
+document.getElementById('removeRangeBtn').onclick = () => {
+  if (RANGE_KEYS.length === 0) return;
+  const removedSelected = getPlayMode() === RANGE_KEYS[RANGE_KEYS.length - 1];
+  removeLastRangeRow();
+  if (removedSelected) onPlayModeChange(); // 'all'로 바뀌었으니 표시 위치도 맞춘다(저장 포함)
+  else saveState();
+  if (mode === 'play') renderPlayWindow();
+};
+
+setRangeCount(DEFAULT_RANGE_COUNT);
 
 function getPlayMode() {
-  const checked = playModeRadios.find(r => r.checked);
+  const checked = document.querySelector('input[name="playMode"]:checked');
   return checked ? checked.value : 'all';
 }
 
 function setPlayMode(value) {
-  const radio = playModeRadios.find(r => r.value === value) || playModeRadios[0];
+  const radio = document.querySelector(`input[name="playMode"][value="${value}"]`)
+    || document.querySelector('input[name="playMode"][value="all"]');
   radio.checked = true;
 }
+
+function isCountInEnabled() { return modeOptionInputs[getPlayMode()].countIn.checked; }
+function isLoopEnabled() { return modeOptionInputs[getPlayMode()].loop.checked; }
 
 function getLoopBounds() {
   const inputs = rangeInputs[getPlayMode()];
@@ -375,11 +431,11 @@ function highlightBeatIndicator(i) {
 }
 
 function clampBpm(v) { return Math.min(300, Math.max(20, v)); }
-document.getElementById('bpmMinus5').onclick = () => { bpmInput.value = clampBpm(+bpmInput.value - 5); saveState(); };
-document.getElementById('bpmMinus1').onclick = () => { bpmInput.value = clampBpm(+bpmInput.value - 1); saveState(); };
-document.getElementById('bpmPlus1').onclick = () => { bpmInput.value = clampBpm(+bpmInput.value + 1); saveState(); };
-document.getElementById('bpmPlus5').onclick = () => { bpmInput.value = clampBpm(+bpmInput.value + 5); saveState(); };
-bpmInput.onchange = () => { bpmInput.value = clampBpm(+bpmInput.value || 120); saveState(); };
+document.getElementById('bpmMinus5').onclick = () => setModeBpm(+bpmInput.value - 5);
+document.getElementById('bpmMinus1').onclick = () => setModeBpm(+bpmInput.value - 1);
+document.getElementById('bpmPlus1').onclick = () => setModeBpm(+bpmInput.value + 1);
+document.getElementById('bpmPlus5').onclick = () => setModeBpm(+bpmInput.value + 5);
+bpmInput.onchange = () => setModeBpm(+bpmInput.value || modeBpms[getPlayMode()] || 120);
 beatsPerMeasureInput.onchange = saveState;
 beatsPerMeasureInput.addEventListener('input', renderBeatIndicator);
 subdivisionSelect.onchange = saveState;
@@ -393,12 +449,16 @@ function storageKey() {
 function saveState() {
   if (!songName) return;
   const data = {
-    bpm: +bpmInput.value,
     beatsPerMeasure: +beatsPerMeasureInput.value,
     subdivision: subdivisionSelect.value,
     leadInMeasures: +leadInInput.value,
     playMode: getPlayMode(),
-    loopEnabled: loopEnabledInput.checked,
+    rangeCount: RANGE_KEYS.length,
+    modeOptions: Object.fromEntries(Object.keys(modeOptionInputs).map(key => [key, {
+      countIn: modeOptionInputs[key].countIn.checked,
+      loop: modeOptionInputs[key].loop.checked,
+      bpm: modeBpms[key] ?? modeBpms.all
+    }])),
     ranges: Object.fromEntries(RANGE_KEYS.map(key => [key, {
       start: +rangeInputs[key].start.value || 1,
       end: +rangeInputs[key].end.value || 1
@@ -460,12 +520,22 @@ async function loadPagesFromFiles(files, name) {
   if (saved) {
     lines = saved.lines || [];
     sortLines();
-    bpmInput.value = saved.bpm;
     beatsPerMeasureInput.value = saved.beatsPerMeasure;
     subdivisionSelect.value = saved.subdivision;
-    leadInInput.value = saved.leadInMeasures || 0;
+    // 예전엔 준비마디 수 0 = 준비박 끔, 구간 반복은 전역 체크박스 하나였다.
+    // 범위별 옵션이 없던 저장값은 그 값을 모든 범위에 똑같이 옮겨온다.
+    const oldLeadIn = saved.leadInMeasures || 0;
+    leadInInput.value = Math.max(1, oldLeadIn);
+    setRangeCount(saved.rangeCount ?? DEFAULT_RANGE_COUNT);
     setPlayMode(saved.playMode || 'all');
-    loopEnabledInput.checked = !!saved.loopEnabled;
+    for (const key of Object.keys(modeOptionInputs)) {
+      const o = (saved.modeOptions && saved.modeOptions[key]) || {};
+      modeOptionInputs[key].countIn.checked = o.countIn ?? (saved.modeOptions ? false : oldLeadIn > 0);
+      modeOptionInputs[key].loop.checked = o.loop ?? (saved.modeOptions ? false : !!saved.loopEnabled);
+      // 범위별 BPM이 없던 저장값은 전역 bpm을 모든 범위에 똑같이 옮겨온다.
+      modeBpms[key] = clampBpm(o.bpm ?? saved.bpm ?? 105);
+    }
+    showModeBpm();
     for (const key of RANGE_KEYS) {
       const r = (saved.ranges && saved.ranges[key]) || {};
       rangeInputs[key].start.value = r.start || 1;
@@ -477,6 +547,13 @@ async function loadPagesFromFiles(files, name) {
     status(`[${songName}] 기존 마디 정보를 불러왔습니다 (${lines.length}줄, ${totalMeasures()}마디)`);
   } else {
     lines = [];
+    // 재생 범위는 곡마다 다르므로 이전 곡의 구간 설정을 끌고 오지 않는다.
+    // BPM은 예전처럼 이전 곡의 전체 재생 BPM을 그대로 시작값으로 쓴다(새 구간들도 이 값에서 시작).
+    setRangeCount(DEFAULT_RANGE_COUNT);
+    setPlayMode('all');
+    modeOptionInputs.all.countIn.checked = false;
+    modeOptionInputs.all.loop.checked = false;
+    showModeBpm();
     status(`[${songName}] 새 곡입니다. 마디를 지정해주세요.`);
   }
   renderBeatIndicator();
@@ -1352,7 +1429,7 @@ function nextNote() {
         if (measures.length > 0) {
           const { start0, end0 } = getLoopBounds();
           if (measureIdx > end0) {
-            measureIdx = loopEnabledInput.checked ? start0 : measures.length;
+            measureIdx = isLoopEnabled() ? start0 : measures.length;
           }
         }
       }
@@ -1385,7 +1462,7 @@ function startPlayback() {
   if (measureIdx < start0 || measureIdx > end0) measureIdx = start0;
   beatInMeasure = 0;
   subIdx = 0;
-  leadInTotal = Math.max(0, +leadInInput.value || 0);
+  leadInTotal = isCountInEnabled() ? Math.max(1, +leadInInput.value || 1) : 0;
   leadInRemaining = leadInTotal;
   leadInBlinkOn = true;
   nextNoteTime = audioCtx.currentTime + 0.05;
