@@ -169,7 +169,6 @@
     <div id="rangeRows"></div>
     <div class="modeRow">
       <button id="addRangeBtn">+ 구간 추가</button>
-      <button id="removeRangeBtn">− 마지막 구간 삭제</button>
     </div>
   </div>
   <div class="modeRow" style="margin-top:8px">
@@ -329,7 +328,8 @@ function addRangeRow() {
     <button data-set-start>현재→시작</button>
     ~
     <input type="number" data-end min="1" value="1" style="width:50px">
-    <button data-set-end>현재→끝</button>`;
+    <button data-set-end>현재→끝</button>
+    <button data-delete>삭제</button>`;
   rangeRowsEl.appendChild(row);
 
   const start = row.querySelector('[data-start]');
@@ -350,6 +350,7 @@ function addRangeRow() {
   end.addEventListener('change', onRangeEdited);
   row.querySelector('[data-set-start]').onclick = () => { start.value = displayMeasureIdx + 1; onRangeEdited(); };
   row.querySelector('[data-set-end]').onclick = () => { end.value = displayMeasureIdx + 1; onRangeEdited(); };
+  row.querySelector('[data-delete]').onclick = () => deleteRangeRow(key);
 }
 
 // 저장(saveState)은 부르지 않는다 — 곡을 불러오는 도중(setRangeCount)에 부르면
@@ -376,14 +377,27 @@ document.getElementById('addRangeBtn').onclick = () => {
   if (measures.length > 0) rangeInputs[RANGE_KEYS[RANGE_KEYS.length - 1]].end.value = measures.length;
   saveState();
 };
-document.getElementById('removeRangeBtn').onclick = () => {
-  if (RANGE_KEYS.length === 0) return;
-  const removedSelected = getPlayMode() === RANGE_KEYS[RANGE_KEYS.length - 1];
+// 아무 줄이나 지울 수 있다. 키(once1, once2, ...)를 빈 번호 없이 유지해야 저장 형식이 그대로라,
+// 지운 줄 뒤의 값을 한 칸씩 앞으로 당긴 다음 마지막 줄을 지운다(선택도 같이 한 칸 당긴다).
+function deleteRangeRow(key) {
+  const i = RANGE_KEYS.indexOf(key);
+  if (i < 0) return;
+  const selIdx = RANGE_KEYS.indexOf(getPlayMode()); // -1이면 전체 재생
+  for (let k = i; k < RANGE_KEYS.length - 1; k++) {
+    const a = RANGE_KEYS[k], b = RANGE_KEYS[k + 1];
+    rangeInputs[a].start.value = rangeInputs[b].start.value;
+    rangeInputs[a].end.value = rangeInputs[b].end.value;
+    modeOptionInputs[a].countIn.checked = modeOptionInputs[b].countIn.checked;
+    modeOptionInputs[a].loop.checked = modeOptionInputs[b].loop.checked;
+    modeBpms[a] = modeBpms[b];
+  }
+  if (selIdx === i) setPlayMode('all');
+  else if (selIdx > i) setPlayMode(RANGE_KEYS[selIdx - 1]);
   removeLastRangeRow();
-  if (removedSelected) onPlayModeChange(); // 'all'로 바뀌었으니 표시 위치도 맞춘다(저장 포함)
+  if (selIdx >= i) onPlayModeChange(); // 선택이 바뀌었으니 BPM 표시·위치도 맞춘다(저장 포함)
   else saveState();
   if (mode === 'play') renderPlayWindow();
-};
+}
 
 setRangeCount(DEFAULT_RANGE_COUNT);
 
