@@ -1755,9 +1755,8 @@ document.getElementById('resetAllBtn').onclick = () => {
 };
 
 function goToPage(newPage) {
+  addPendingAsDraft(); // 만들던 줄은 버리지 않고 지금 페이지에 저장한 뒤 넘어간다
   currentAnnotatePage = newPage;
-  pendingBox = null;
-  pendingBarX = [];
   selectedLineIdx = null;
   selectedLineSource = null;
   resizeSelected = null;
@@ -2280,6 +2279,7 @@ modeAnnotateBtn.onclick = () => setMode('annotate');
 modePlayBtn.onclick = () => setMode('play');
 
 function setMode(m) {
+  if (m === 'play') addPendingAsDraft();
   if (m === 'play' && (lines.length === 0 || !audioBuffer)) {
     alert(lines.length === 0
       ? '먼저 마디 지정 모드에서 마디를 지정해주세요.'
