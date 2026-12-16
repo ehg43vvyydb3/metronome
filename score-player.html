@@ -66,6 +66,8 @@
   }
   .modeRow { margin-bottom: 4px; white-space: nowrap; }
   .modeRow label { width: 100px; }
+  /* 맨 윗줄의 ▲, 맨 아랫줄의 ▼는 갈 곳이 없으니 자리만 남기고 숨긴다 */
+  #rangeRows .modeRow:first-child [data-up], #rangeRows .modeRow:last-child [data-down] { visibility: hidden; }
 </style>
 </head>
 <body>
@@ -329,6 +331,8 @@ function addRangeRow() {
     ~
     <input type="number" data-end min="1" value="1" style="width:50px">
     <button data-set-end>현재→끝</button>
+    <button data-up title="위로">▲</button>
+    <button data-down title="아래로">▼</button>
     <button data-delete>삭제</button>`;
   rangeRowsEl.appendChild(row);
 
@@ -350,6 +354,8 @@ function addRangeRow() {
   end.addEventListener('change', onRangeEdited);
   row.querySelector('[data-set-start]').onclick = () => { start.value = displayMeasureIdx + 1; onRangeEdited(); };
   row.querySelector('[data-set-end]').onclick = () => { end.value = displayMeasureIdx + 1; onRangeEdited(); };
+  row.querySelector('[data-up]').onclick = () => moveRangeRow(key, -1);
+  row.querySelector('[data-down]').onclick = () => moveRangeRow(key, 1);
   row.querySelector('[data-delete]').onclick = () => deleteRangeRow(key);
 }
 
@@ -397,6 +403,25 @@ function deleteRangeRow(key) {
   if (selIdx >= i) onPlayModeChange(); // 선택이 바뀌었으니 BPM 표시·위치도 맞춘다(저장 포함)
   else saveState();
   if (mode === 'play') renderPlayWindow();
+}
+
+// 바로 위(-1)/아래(+1) 줄과 자리를 바꾼다. 삭제와 같은 이유로 키는 그대로 두고 값만 맞바꾼다.
+// 선택도 내용을 따라가므로 범위·설정이 그대로라 재생 중이어도 끊기지 않는다.
+function moveRangeRow(key, dir) {
+  const i = RANGE_KEYS.indexOf(key);
+  const a = key, b = RANGE_KEYS[i + dir];
+  if (i < 0 || !b) return;
+  const swap = (x, y, prop) => { [x[prop], y[prop]] = [y[prop], x[prop]]; };
+  swap(rangeInputs[a].start, rangeInputs[b].start, 'value');
+  swap(rangeInputs[a].end, rangeInputs[b].end, 'value');
+  swap(modeOptionInputs[a].countIn, modeOptionInputs[b].countIn, 'checked');
+  swap(modeOptionInputs[a].loop, modeOptionInputs[b].loop, 'checked');
+  [modeBpms[a], modeBpms[b]] = [modeBpms[b], modeBpms[a]];
+  const sel = getPlayMode();
+  if (sel === a) setPlayMode(b);
+  else if (sel === b) setPlayMode(a);
+  showModeBpm(); // 범례의 범위 번호를 맞춘다(BPM 값은 같다)
+  saveState();
 }
 
 setRangeCount(DEFAULT_RANGE_COUNT);

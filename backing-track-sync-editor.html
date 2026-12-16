@@ -86,7 +86,6 @@
   button.primary{background:var(--accent); color:#0e1014; border-color:var(--accent); font-weight:600;}
   button.warn{background:var(--marker); color:#1a0e0e; border-color:var(--marker); font-weight:600;}
   button.modeBtn.active{background:var(--grid); color:#fff; border-color:var(--grid);}
-  #speedButtons button.active{background:var(--accent); color:#0e1014; border-color:var(--accent); font-weight:600;}
   button.toggle.on{background:var(--grid); color:#fff; border-color:var(--grid);}
   .stats{
     display:flex;
@@ -178,7 +177,7 @@
   .beatBox.current{background:var(--accent); color:#0e1014; border-color:var(--accent); font-weight:600;}
   body.practice-mode .beatBox{width:64px; height:64px; line-height:64px; font-size:26px;}
   /* 연습 속도(왼쪽) | 구간 세팅(오른쪽) 2단. 창이 좁으면 자동으로 아래로 접힌다.
-     구간 쪽 줄이 더 길어서(마디 입력 2개 + 버튼 2개) 폭을 두 배로 준다. */
+     구간 쪽 줄이 길어서(마디 입력 2개 + 버튼 5개, 약 645px) 속도는 드롭다운 하나로 좁게 둔다. */
   #playSettings{
     display:flex;
     gap:20px;
@@ -186,14 +185,17 @@
     align-items:flex-start;
     margin-top:10px;
   }
-  #speedSection{flex:1 1 220px; min-width:0;}
-  #playModeRows{flex:2 1 400px; min-width:0;}
+  #speedSection{flex:0 0 165px;}
+  #speedSelect{display:block; width:100%; margin-top:6px; font-family:inherit;}
+  #playModeRows{flex:1 1 645px; min-width:0;}
   .modeRow{margin-bottom:4px; white-space:nowrap;}
   /* "전체 재생"과 "일부 재생 N"은 글자 폭이 달라서, 라디오 칸 폭을 고정해야
      뒤따르는 준비박·반복 체크박스가 줄마다 같은 세로선에 맞춰진다. */
   .modeRow > label{display:inline-block; vertical-align:middle;}
   .modeRow > label:first-child{width:84px;}
   .modeRow input[type=radio], .modeRow input[type=checkbox]{vertical-align:middle; margin:0 4px 0 0;}
+  /* 맨 윗줄의 ▲, 맨 아랫줄의 ▼는 갈 곳이 없으니 자리만 남기고 숨긴다 */
+  #rangeRows .modeRow:first-child [data-up], #rangeRows .modeRow:last-child [data-down] { visibility: hidden; }
   /* 창이 넓을 때 재생 탭 내용(속도/구간 반복/탭 악보)이 왼쪽에 쏠리지 않도록
      패널 자체를 가운데 정렬한다. 탭 악보 캔버스도 이 폭(최대 840px)에 맞춰 그린다(normalPlayCanvasWidth). */
   /* 재생 탭 안의 컨텐츠만 가운데 정렬, 패널 테두리는 화면 전체 폭 유지 */
@@ -339,8 +341,8 @@
   </div>
   <div id="playSettings" class="practiceHide">
     <div id="speedSection">
-      <label>연습 속도</label>
-      <div class="row" id="speedButtons"></div>
+      <label for="speedSelect">연습 속도</label>
+      <select id="speedSelect"></select>
       <p class="hint" id="speedHint" style="margin-top:6px;"></p>
     </div>
     <div id="playModeRows">
@@ -491,7 +493,7 @@ const measureJumpInput = document.getElementById('measureJumpInput');
 const measureTotalEl = document.getElementById('measureTotal');
 const countInBeatsShow = document.getElementById('countInBeatsShow');
 const beatBoxesEl = document.getElementById('beatBoxes');
-const speedButtonsEl = document.getElementById('speedButtons');
+const speedSelect = document.getElementById('speedSelect');
 const speedHint = document.getElementById('speedHint');
 
 // 연습 속도·준비박·구간 반복은 재생 범위(전체/일부 N)마다 따로 둔다 — 범위를 바꾸면 그 범위의 설정이 적용된다.
@@ -539,6 +541,8 @@ function addRangeRow() {
     ~
     <input type="number" data-end min="1" value="1" class="narrow">
     <button data-set-end>현재→끝</button>
+    <button data-up title="위로">▲</button>
+    <button data-down title="아래로">▼</button>
     <button data-delete>삭제</button>`;
   rangeRowsEl.appendChild(row);
 
@@ -559,6 +563,8 @@ function addRangeRow() {
   end.addEventListener('change', onRangeEdited);
   row.querySelector('[data-set-start]').onclick = () => { start.value = displayMeasureIdx + 1; onRangeEdited(); };
   row.querySelector('[data-set-end]').onclick = () => { end.value = displayMeasureIdx + 1; onRangeEdited(); };
+  row.querySelector('[data-up]').onclick = () => moveRangeRow(key, -1);
+  row.querySelector('[data-down]').onclick = () => moveRangeRow(key, 1);
   row.querySelector('[data-delete]').onclick = () => deleteRangeRow(key);
 }
 
@@ -608,6 +614,25 @@ function deleteRangeRow(key) {
   if (selIdx >= i) onPlayModeChange();
   else saveState();
   if (mode === 'play') renderPlayWindow();
+}
+
+// 바로 위(-1)/아래(+1) 줄과 자리를 바꾼다. 삭제와 같은 이유로 키는 그대로 두고 값만 맞바꾼다.
+// 선택도 내용을 따라가므로 범위·설정이 그대로라 재생 중이어도 끊기지 않는다.
+function moveRangeRow(key, dir) {
+  const i = RANGE_KEYS.indexOf(key);
+  const a = key, b = RANGE_KEYS[i + dir];
+  if (i < 0 || !b) return;
+  const swap = (x, y, prop) => { [x[prop], y[prop]] = [y[prop], x[prop]]; };
+  swap(rangeInputs[a].start, rangeInputs[b].start, 'value');
+  swap(rangeInputs[a].end, rangeInputs[b].end, 'value');
+  swap(modeOptionInputs[a].countIn, modeOptionInputs[b].countIn, 'checked');
+  swap(modeOptionInputs[a].loop, modeOptionInputs[b].loop, 'checked');
+  [modeSpeeds[a], modeSpeeds[b]] = [modeSpeed(b), modeSpeed(a)];
+  const sel = getPlayMode();
+  if (sel === a) setPlayMode(b);
+  else if (sel === b) setPlayMode(a);
+  applyModeSpeed(); // 속도가 같으니 보통은 아무 일도 없고, 디코딩 중에 옮긴 경우에만 새 키로 다시 적용된다
+  saveState();
 }
 
 setRangeCount(DEFAULT_RANGE_COUNT);
@@ -1076,7 +1101,7 @@ async function loadProjectFromFiles(song, name) {
   }
   volumeValue.textContent = volumeInput.value + '%';
   renderBeatBoxes();
-  renderSpeedButtons();
+  renderSpeedSelect();
   playOffset = 0;
   startTimeShowEl.textContent = startTime != null ? startTime.toFixed(2) : '-';
   curTimeEl.textContent = '0.00';
@@ -1338,7 +1363,7 @@ setStartHereBtn.addEventListener('click', () => {
 
 function onSyncParamsChanged() {
   peakCache.clear();
-  renderSpeedButtons(); // 원본 BPM이 바뀌면 속도 버튼에 표시되는 BPM도 달라진다
+  renderSpeedSelect(); // 원본 BPM이 바뀌면 속도 목록에 표시되는 BPM도 달라진다
   saveState();
   if (mode === 'play') renderPlayWindow();
   draw();
@@ -2035,25 +2060,27 @@ playCanvas.onclick = (e) => {
   updateMeasureDisplay(idx);
 };
 
-// 연습 속도 버튼은 폴더에 실제로 있는 speed-N 파일에서 만든다.
+// 연습 속도 목록은 폴더에 실제로 있는 speed-N 파일에서 만든다.
 // 임의의 속도를 즉석에서 만들 수 없으니(그러려면 음정이 변하는 playbackRate뿐),
 // 미리 변환해둔 것만 고를 수 있게 하는 게 정직하고 헷갈리지 않는다.
-function renderSpeedButtons() {
-  speedButtonsEl.innerHTML = '';
-  // 100은 원본 재생이라 speed-100 파일이 있어도 쓰지 않는다(버튼 중복 방지).
+function renderSpeedSelect() {
+  speedSelect.innerHTML = '';
+  // 100은 원본 재생이라 speed-100 파일이 있어도 쓰지 않는다(항목 중복 방지).
   const percents = [100, ...[...speedFiles.keys()].filter(p => p !== 100).sort((a, b) => b - a)];
   for (const pct of percents) {
-    const btn = document.createElement('button');
     const bpm = Math.round((+bpmInput.value || 120) * (pct / 100) * 10) / 10;
-    btn.textContent = pct === 100 ? `원래 속도 · ${bpm} BPM` : `${pct}% · ${bpm} BPM`;
-    btn.classList.toggle('active', pct === activeSpeed);
-    btn.onclick = () => selectSpeed(pct);
-    speedButtonsEl.appendChild(btn);
+    speedSelect.add(new Option(`${pct}% · ${bpm} BPM`, pct));
   }
+  speedSelect.value = activeSpeed;
   speedHint.textContent = speedError || (speedFiles.size === 0
     ? '느린 버전이 없습니다. stretch_audio.py로 미리 만들어 폴더에 넣으면(scores/곡이름/speed-80.mp3 등, 확장자는 원본을 따릅니다) 음정 그대로 느리게 연습할 수 있습니다.'
     : '음정은 그대로 유지됩니다(stretch_audio.py로 미리 변환해둔 파일 재생).');
 }
+
+speedSelect.onchange = () => {
+  speedSelect.blur(); // 포커스가 남으면 스페이스바가 재생/정지 대신 드롭다운을 연다
+  selectSpeed(+speedSelect.value);
+};
 
 // pct(100 제외)에 해당하는 느린 버전 오디오를 디코딩해서 speedBuffers에 캐시한다.
 // 이미 캐시돼 있으면 즉시 true. 파일이 없거나 디코딩에 실패하면 false.
@@ -2079,11 +2106,11 @@ async function ensureSpeedBuffer(pct) {
 
 // 디코딩이 끝난 속도를 실제 재생에 적용한다.
 function applySpeed(pct) {
-  if (pct === activeSpeed) { renderSpeedButtons(); return; } // 같은 속도면 재생을 끊지 않는다
+  if (pct === activeSpeed) { renderSpeedSelect(); return; } // 같은 속도면 재생을 끊지 않는다
   const wasPlaying = isPlaying && playbackSource === 'measurePlay';
   if (wasPlaying) stopMeasurePlayback();
   activeSpeed = pct;
-  renderSpeedButtons();
+  renderSpeedSelect();
   // 속도를 바꾸면 재생 중이던 소스는 버려야 하므로 지금 마디부터 다시 시작한다.
   // 범위를 옮기며 바뀐 경우 지금 마디가 새 범위 밖일 수 있는데, 그때는 범위의 시작 마디로 간다.
   if (wasPlaying) {
@@ -2093,11 +2120,11 @@ function applySpeed(pct) {
   }
 }
 
-// 속도 버튼: 지금 선택된 재생 범위의 속도를 바꾼다.
+// 속도 드롭다운: 지금 선택된 재생 범위의 속도를 바꾼다.
 async function selectSpeed(pct) {
   const key = getPlayMode();
   const buffers = speedBuffers;
-  if (!(await ensureSpeedBuffer(pct))) { renderSpeedButtons(); return; }
+  if (!(await ensureSpeedBuffer(pct))) { renderSpeedSelect(); return; }
   if (buffers !== speedBuffers) return; // 디코딩 도중 다른 곡을 불러왔다
   modeSpeeds[key] = pct;
   saveState();
@@ -2299,7 +2326,7 @@ function setMode(m) {
     computeMeasures();
     windowStartLine = 0;
     displayMeasureIdx = 0;
-    renderSpeedButtons();
+    renderSpeedSelect();
     for (const key of RANGE_KEYS) {
       const { start, end } = rangeInputs[key];
       start.max = measures.length;
@@ -2314,7 +2341,7 @@ function setMode(m) {
 // ===== 초기화 =====
 renderBeatBoxes();
 updateModeAvailability();
-renderSpeedButtons();
+renderSpeedSelect();
 setMode('annotate');
 </script>
 
