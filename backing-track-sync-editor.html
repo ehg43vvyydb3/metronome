@@ -218,10 +218,22 @@
   body.practice-mode #playPanel{margin:0; padding:0;}
   body.practice-mode #playCanvas,
   body.practice-mode #playPanel > .row{max-width: none; margin-left: 0; margin-right: 0;}
+  /* 앱 세 화면(배킹트랙/악보 플레이어/메트로놈)이 똑같이 쓰는 맨 위 탭 */
+  #tabs { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: flex; justify-content: center; background: #1d2027; font: 14px sans-serif; }
+  #tabs a { padding: 11px 20px; color: #8a8f9c; text-decoration: none; }
+  #tabs a.active { color: #fff; box-shadow: inset 0 -2px #5fd4a3; }
+  body{padding-top:56px;}
+  body.practice-mode{padding-top:16px;}
   #exitPracticeBtn{position:fixed; top:10px; right:10px; z-index:10;}
 </style>
 </head>
 <body>
+
+<nav id="tabs">
+  <a href="backing-track-sync-editor.html" class="active">배킹트랙</a>
+  <a href="score-player.html">악보 플레이어</a>
+  <a href="simple.html">메트로놈</a>
+</nav>
 
 <div id="titleBlock">
   <h1>배킹트랙 싱크 플레이어</h1>
@@ -231,6 +243,8 @@
 <div class="panel" id="loaderPanel">
   <div class="row">
     <button id="folderBtn">폴더 불러오기</button>
+    <button id="importBtn" class="hidden">브라우저 설정 가져오기</button>
+    <button id="exportBtn">앱으로 옮길 설정 내보내기</button>
     <span class="hint" style="margin:0;">scores/곡이름/ 폴더 안에 page-N.png와 오디오 파일(mp3/wav/m4a 등) 1개를 함께 넣어두면 한 번에 불러옵니다.</span>
   </div>
   <div id="status" class="hint"></div>
@@ -444,6 +458,8 @@ const SPEED_FILE_RE = /^speed-(\d+)\.(mp3|wav|m4a|ogg|flac|aac|aiff|aif)$/i;
 // ===== DOM =====
 const folderBtn = document.getElementById('folderBtn');
 const folderInput = document.getElementById('folderInput');
+const importBtn = document.getElementById('importBtn');
+const exportBtn = document.getElementById('exportBtn');
 const statusEl = document.getElementById('status');
 const recentListArea = document.getElementById('recentListArea');
 const folderPickArea = document.getElementById('folderPickArea');
@@ -717,7 +733,7 @@ function loadImage(file) {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = reject;
-    img.src = URL.createObjectURL(file);
+    img.src = file.url || URL.createObjectURL(file); // 앱에서는 주소로 바로 읽는다
   });
 }
 
@@ -745,7 +761,119 @@ function groupSongFiles(files) {
   return groups;
 }
 
-folderBtn.onclick = () => pickFolder();
+folderBtn.onclick = () => appApi ? showAppSongs() : pickFolder();
+
+// ===== 앱(app.py, pywebview) 연결 =====
+// 앱에서 열면 파이썬이 scores/를 읽고 설정을 scores/곡이름/meta.json에 저장한다.
+// 브라우저에서 열면 appApi가 null이라 아래는 쓰이지 않고, 예전처럼 폴더 선택 + localStorage로 동작한다.
+let appApi = null;
+let appLoading = false;
+let saveQueue = Promise.resolve();
+
+window.addEventListener('pywebviewready', () => {
+  appApi = window.pywebview.api;
+  appApi.save_app_state(JSON.stringify({ tab: 'backing-track-sync-editor.html' })).catch(() => {});
+  folderBtn.textContent = '곡 목록 새로고침';
+  recentListArea.classList.add('hidden');
+  exportBtn.classList.add('hidden');
+  importBtn.classList.remove('hidden');
+  showAppSongs(true);
+});
+
+// 브라우저의 File처럼 쓸 수 있는 객체. 내용은 필요할 때만 읽는다(느린 음원까지 미리 읽지 않게).
+function appFile(relPath) {
+  const url = 'scores/' + relPath.split('/').map(encodeURIComponent).join('/');
+  const read = async () => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${relPath} 읽기 실패 (${res.status})`);
+    return res;
+  };
+  return {
+    name: relPath.split('/').pop(),
+    webkitRelativePath: relPath,
+    url,
+    arrayBuffer: async () => (await read()).arrayBuffer(),
+    text: async () => (await read()).text()
+  };
+}
+
+// openLast: 이 탭에서 마지막으로 연 곡을 바로 연다(폴더가 없어졌으면 목록만 보여준다).
+// 오디오 없는 곡은 여기서 재생할 수 없으므로 score-player.html 목록에만 나온다.
+async function showAppSongs(openLast = false) {
+  try {
+    const groups = groupSongFiles((await appApi.list_files()).map(appFile));
+    folderPickArea.innerHTML = '';
+    for (const [name, song] of groups) {
+      if (song.pngFiles.length === 0 || song.audioFiles.length === 0) continue;
+      const btn = document.createElement('button');
+      btn.textContent = name;
+      btn.onclick = () => { btn.blur(); openAppSong(song, name); };
+      folderPickArea.appendChild(btn);
+    }
+    if (!folderPickArea.firstChild) status('오디오가 있는 곡이 없습니다. scores/곡이름/에 page-N.png와 오디오 파일을 넣고 새로고침하세요.');
+    if (openLast) {
+      const last = (await appApi.load_app_state()).backingSong;
+      const song = groups.get(last);
+      if (song && song.pngFiles.length > 0 && song.audioFiles.length > 0) await openAppSong(song, last);
+    }
+  } catch (err) {
+    status('곡 목록을 읽지 못했습니다: ' + err.message);
+  }
+}
+
+// 불러오는 동안에는 다른 곡을 열거나 저장하지 않는다 —
+// 두 곡이 섞인 상태가 meta.json에 저장되면 마디 지정이 날아간다.
+async function openAppSong(song, name) {
+  if (appLoading) return;
+  appLoading = true;
+  try {
+    await loadProjectFromFiles(song, name);
+    appApi.save_app_state(JSON.stringify({ backingSong: name })).catch(() => {}); // 못 적어도 연습에는 지장이 없다
+  } catch (err) {
+    songName = ''; // 반쯤 불러온 상태가 저장되지 않게 한다
+    status(`"${name}"을(를) 열지 못했습니다: ${err.message}`);
+  } finally {
+    appLoading = false;
+  }
+}
+
+// 탭을 옮길 때 저장이 끝나기 전에 화면을 떠나지 않는다.
+document.querySelectorAll('#tabs a').forEach(a => a.onclick = async (e) => {
+  e.preventDefault();
+  if (a.classList.contains('active')) return;
+  await saveQueue;
+  location.href = a.href;
+});
+
+importBtn.onclick = async () => {
+  try {
+    const result = await appApi.import_browser_settings();
+    if (!result) return;
+    status([
+      `가져온 곡: ${result.imported.join(', ') || '없음'}`,
+      result.existing.length ? `이미 meta.json이 있어 건너뜀: ${result.existing.join(', ')}` : '',
+      result.missing.length ? `scores/에 폴더가 없어 건너뜀: ${result.missing.join(', ')}` : ''
+    ].filter(Boolean).join(' / '));
+  } catch (err) {
+    status('설정을 가져오지 못했습니다: ' + err.message);
+  }
+};
+
+// 브라우저 localStorage의 곡별 설정을 파일 하나로 내려받는다(앱의 "브라우저 설정 가져오기"용).
+exportBtn.onclick = () => {
+  const prefix = 'backingTrackSync:';
+  const states = {};
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(prefix) || key === prefix + 'recentNames') continue;
+    states[key.slice(prefix.length)] = JSON.parse(localStorage.getItem(key));
+  }
+  if (Object.keys(states).length === 0) { status('이 브라우저에 저장된 설정이 없습니다.'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(states, null, 2)], { type: 'application/json' }));
+  a.download = 'backing-track-settings.json';
+  a.click();
+  status(`${Object.keys(states).length}곡의 설정을 내보냈습니다. 앱에서 "브라우저 설정 가져오기"로 이 파일을 고르세요.`);
+};
 
 folderInput.onchange = async (e) => {
   const files = Array.from(e.target.files);
@@ -958,7 +1086,7 @@ async function openRecentByName(name) {
 // ===== 저장/복원 =====
 function storageKey() { return `backingTrackSync:${songName}`; }
 function saveState() {
-  if (!songName) return;
+  if (!songName || appLoading) return;
   const data = {
     bpm: +bpmInput.value,
     beatsPerBar: +beatsPerBarInput.value,
@@ -978,9 +1106,21 @@ function saveState() {
     volume: +volumeInput.value,
     lines: lines
   };
-  localStorage.setItem(storageKey(), JSON.stringify(data));
+  const json = JSON.stringify(data);
+  if (appApi) {
+    // 파이썬 호출은 비동기라, 연달아 저장할 때 순서가 뒤바뀌지 않도록 한 줄로 세운다.
+    const name = songName;
+    saveQueue = saveQueue.then(() => appApi.save_state(name, json))
+      .catch(err => status('설정 저장 실패: ' + err.message));
+    return;
+  }
+  localStorage.setItem(storageKey(), json);
 }
-function loadState() {
+async function loadState() {
+  if (appApi) {
+    await saveQueue; // 방금 바꾼 설정이 다 저장된 뒤에 읽는다
+    return appApi.load_state(songName);
+  }
   const raw = localStorage.getItem(storageKey());
   return raw ? JSON.parse(raw) : null;
 }
@@ -1012,7 +1152,7 @@ async function loadProjectFromFiles(song, name) {
   selectedLineIdx = null;
   selectedLineSource = null;
 
-  const saved = loadState();
+  const saved = await loadState();
   lines = (saved && saved.lines) || [];
   sortLines();
 
@@ -1253,6 +1393,8 @@ function ensureGain() {
 
 function playFrom(offset, source) {
   ensureAudioCtx();
+  // 앱(WKWebView)은 클릭 직후가 아닐 때 만든 AudioContext를 멈춘 상태로 두므로 깨워야 소리가 난다.
+  if (audioCtx.state !== 'running') audioCtx.resume();
   ensureGain();
   // 연습 속도는 마디 재생에만 적용한다(오디오 싱크 패널의 미리듣기는 늘 원본).
   // playbackRate로 배속을 주면 음정까지 변하므로, 대신 stretch_audio.py가
@@ -2281,7 +2423,9 @@ function enterPracticeFullscreen() {
   practiceMode = true;
   document.body.classList.add('practice-mode');
   exitPracticeBtn.classList.remove('hidden');
-  if (document.documentElement.requestFullscreen) {
+  if (appApi) {
+    appApi.set_fullscreen(true);
+  } else if (document.documentElement.requestFullscreen) {
     document.documentElement.requestFullscreen().catch(() => {});
   }
   updatePlayCanvasWidth();
@@ -2290,6 +2434,7 @@ function exitPracticeFullscreen() {
   practiceMode = false;
   document.body.classList.remove('practice-mode');
   exitPracticeBtn.classList.add('hidden');
+  if (appApi) appApi.set_fullscreen(false);
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   updatePlayCanvasWidth();
 }
@@ -2297,6 +2442,12 @@ document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && practiceMode) exitPracticeFullscreen();
 });
 window.addEventListener('resize', () => { if (practiceMode || mode === 'play') updatePlayCanvasWidth(); });
+// 브라우저는 Esc로 전체화면을 알아서 나가지만 앱 창은 직접 처리해야 한다.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !appApi || !practiceMode) return;
+  e.preventDefault();
+  exitPracticeFullscreen();
+});
 fullscreenBtn.onclick = enterPracticeFullscreen;
 exitPracticeBtn.onclick = exitPracticeFullscreen;
 

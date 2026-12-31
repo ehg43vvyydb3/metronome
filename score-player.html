@@ -68,9 +68,20 @@
   .modeRow label { width: 100px; }
   /* 맨 윗줄의 ▲, 맨 아랫줄의 ▼는 갈 곳이 없으니 자리만 남기고 숨긴다 */
   #rangeRows .modeRow:first-child [data-up], #rangeRows .modeRow:last-child [data-down] { visibility: hidden; }
+  /* 앱 세 화면(배킹트랙/악보 플레이어/메트로놈)이 똑같이 쓰는 맨 위 탭 */
+  #tabs { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: flex; justify-content: center; background: #1d2027; font: 14px sans-serif; }
+  #tabs a { padding: 11px 20px; color: #8a8f9c; text-decoration: none; }
+  #tabs a.active { color: #fff; box-shadow: inset 0 -2px #5fd4a3; }
+  body { margin-top: 64px; }
 </style>
 </head>
 <body>
+
+<nav id="tabs">
+  <a href="backing-track-sync-editor.html">배킹트랙</a>
+  <a href="score-player.html" class="active">악보 플레이어</a>
+  <a href="simple.html">메트로놈</a>
+</nav>
 
 <h1>악보 연동 메트로놈</h1>
 
@@ -78,7 +89,7 @@
   <legend>악보 불러오기</legend>
   <p class="hint">
     PDF는 여기서 직접 변환하지 않습니다. pdf_to_png_gui.command로 PDF를 PNG로 변환해 scores/ 폴더에 저장한 뒤,
-    아래 "폴더 불러오기"로 그 폴더를 선택하세요. 마디 지정·BPM 등 설정은 브라우저에 자동 저장되어 곡 이름이 같으면 다음에 다시 불러옵니다.
+    아래 "폴더 불러오기"로 그 폴더를 선택하세요. 마디 지정·BPM 등 설정은 자동 저장되어 곡 이름이 같으면 다음에 다시 불러옵니다.
   </p>
   <button id="folderBtn">폴더 불러오기</button>
   <input type="file" id="folderInput" webkitdirectory directory multiple class="hidden">
@@ -198,6 +209,12 @@
 <script>
 const CANVAS_WIDTH = 760;
 const PNG_NAME_RE = /^page-\d+\.png$/i;
+const AUDIO_EXT_RE = /\.(mp3|wav|m4a|ogg|flac|aac|aiff|aif)$/i;
+
+// 앱(app.py)에서 열렸을 때만 채워진다. null이면 브라우저 방식(폴더 선택 + localStorage)으로 동작한다.
+let appApi = null;
+let appLoading = false;
+let saveQueue = Promise.resolve();
 
 function sortPageFiles(files) {
   return files.slice().sort((a, b) => (+a.name.match(/\d+/)[0]) - (+b.name.match(/\d+/)[0]));
@@ -539,7 +556,7 @@ function storageKey() {
 }
 
 function saveState() {
-  if (!songName) return;
+  if (!songName || appLoading) return;
   const data = {
     beatsPerMeasure: +beatsPerMeasureInput.value,
     subdivision: subdivisionSelect.value,
@@ -560,10 +577,22 @@ function saveState() {
     playOrder: playOrderInput.value,
     lines: lines
   };
-  localStorage.setItem(storageKey(), JSON.stringify(data));
+  const json = JSON.stringify(data);
+  if (appApi) {
+    // 파이썬 호출은 비동기라, 연달아 저장할 때 순서가 뒤바뀌지 않도록 한 줄로 세운다.
+    const name = songName;
+    saveQueue = saveQueue.then(() => appApi.save_state(name, json, 'score'))
+      .catch(err => status('설정 저장 실패: ' + err.message));
+    return;
+  }
+  localStorage.setItem(storageKey(), json);
 }
 
-function loadState() {
+async function loadState() {
+  if (appApi) {
+    await saveQueue; // 방금 바꾼 설정이 다 저장된 뒤에 읽는다
+    return appApi.load_state(songName, 'score');
+  }
   const raw = localStorage.getItem(storageKey());
   return raw ? JSON.parse(raw) : null;
 }
@@ -581,7 +610,7 @@ function loadImage(file) {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = reject;
-    img.src = URL.createObjectURL(file);
+    img.src = file.url || URL.createObjectURL(file); // 앱에서는 주소로 바로 읽는다
   });
 }
 
@@ -609,7 +638,7 @@ async function loadPagesFromFiles(files, name) {
   pendingBarX = [];
   selectedLineIdx = null;
 
-  const saved = loadState();
+  const saved = await loadState();
   if (saved) {
     lines = saved.lines || [];
     sortLines();
@@ -758,7 +787,68 @@ function renderRecentList() {
   });
 }
 
-document.getElementById('folderBtn').onclick = () => pickFolder();
+const folderBtn = document.getElementById('folderBtn');
+folderBtn.onclick = () => appApi ? showAppSongs() : pickFolder();
+
+// ===== 앱(app.py, pywebview) 연결 — backing-track-sync-editor.html과 같은 구조 =====
+window.addEventListener('pywebviewready', () => {
+  appApi = window.pywebview.api;
+  appApi.save_app_state(JSON.stringify({ tab: 'score-player.html' })).catch(() => {});
+  folderBtn.textContent = '곡 목록 새로고침';
+  recentListArea.classList.add('hidden');
+  showAppSongs(true);
+});
+
+// 오디오가 있는 곡은 backing-track-sync-editor.html 목록에 나오므로 여기서는 뺀다.
+async function showAppSongs(openLast = false) {
+  try {
+    const files = (await appApi.list_files()).map(relPath => ({
+      name: relPath.split('/').pop(),
+      webkitRelativePath: relPath,
+      url: 'scores/' + relPath.split('/').map(encodeURIComponent).join('/')
+    }));
+    const withAudio = new Set(files.filter(f => AUDIO_EXT_RE.test(f.name) && !/^speed-\d+\./i.test(f.name)).map(songFolderName));
+    const songs = new Map([...groupPagesByFolder(files)].filter(([name]) => !withAudio.has(name)));
+    folderPickArea.innerHTML = '';
+    for (const [name, pages] of songs) {
+      const btn = document.createElement('button');
+      btn.textContent = name;
+      btn.onclick = () => { btn.blur(); openAppSong(pages, name); };
+      folderPickArea.appendChild(btn);
+    }
+    if (songs.size === 0) status('오디오 없는 곡이 없습니다. scores/곡이름/에 page-N.png를 넣고 새로고침하세요.');
+    if (openLast) {
+      const last = (await appApi.load_app_state()).scoreSong;
+      if (songs.has(last)) await openAppSong(songs.get(last), last);
+    }
+  } catch (err) {
+    status('곡 목록을 읽지 못했습니다: ' + err.message);
+  }
+}
+
+// 불러오는 동안에는 다른 곡을 열거나 저장하지 않는다(두 곡이 섞인 상태가 저장되지 않게).
+async function openAppSong(pages, name) {
+  if (appLoading) return;
+  if (isPlaying) stopPlayback();
+  appLoading = true;
+  try {
+    await loadPagesFromFiles(pages, name);
+    appApi.save_app_state(JSON.stringify({ scoreSong: name })).catch(() => {}); // 못 적어도 연습에는 지장이 없다
+  } catch (err) {
+    songName = ''; // 반쯤 불러온 상태가 저장되지 않게 한다
+    status(`"${name}"을(를) 열지 못했습니다: ${err.message}`);
+  } finally {
+    appLoading = false;
+  }
+}
+
+// 탭을 옮길 때 저장이 끝나기 전에 화면을 떠나지 않는다.
+document.querySelectorAll('#tabs a').forEach(a => a.onclick = async (e) => {
+  e.preventDefault();
+  if (a.classList.contains('active')) return;
+  await saveQueue;
+  location.href = a.href;
+});
 
 renderRecentList();
 
@@ -1595,6 +1685,7 @@ function scheduler() {
 
 function startPlayback() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state !== 'running') audioCtx.resume(); // 앱(WKWebView)에서 멈춘 채 만들어질 수 있다
   computeMeasures();
   if (measures.length === 0) { alert('마디가 없습니다.'); return; }
   const order = checkPlayOrder();

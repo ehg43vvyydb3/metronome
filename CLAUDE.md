@@ -1,6 +1,22 @@
 # metronome
 
-서로 독립된 단일 HTML 파일들(simple / score-player / backing-track-sync-editor / rhythm). 빌드 없음, 서버 없음, 프레임워크 없음 — 함수 단위로 작성.
+서로 독립된 단일 HTML 파일들(simple / score-player / backing-track-sync-editor / rhythm). 빌드 없음, 프레임워크 없음 — 함수 단위로 작성.
+
+## app.py (pywebview 앱)
+
+backing-track-sync-editor.html, score-player.html, simple.html을 브라우저 대신 앱 창에서 여는 실행 파일(`app.command` 더블클릭). 브라우저 제약(폴더 재선택, 설정이 브라우저 데이터에 묶임)을 없애려고 도입했다. rhythm.html은 앱에 넣지 않았고 브라우저로 그대로 쓴다. 한계가 있으면 다른 방식으로 바꾸기로 한 상태다.
+
+- **곡은 오디오 유무로 나뉜다.** 앱의 곡 목록에서 오디오 있는 곡은 backing-track-sync-editor, 없는 곡은 score-player에만 나온다. 폴더에 오디오를 넣거나 빼면 목록이 저절로 바뀐다.
+- **화면 전환은 맨 위 탭(`#tabs`)이고, 실제로는 페이지 이동이다.** 세 HTML에 같은 마크업과 CSS가 복사돼 있으니 고칠 때 같이 고친다. 페이지가 바뀌면 재생은 멈춘다.
+- 메트로놈 프리셋은 앱에서 `scores/.metronome_presets.json`에 저장한다.
+- **HTML은 앱과 브라우저 양쪽에서 동작한다.** `pywebviewready`가 오면 `appApi`가 채워지고, 없으면 예전처럼 폴더 선택 + localStorage다. 아래 backing-track-sync-editor 항목의 localStorage·File System Access API 설명은 브라우저로 열었을 때 이야기다.
+- **앱에서는 설정을 `scores/곡이름/` 안에 저장한다**(backing-track은 `meta.json`, score-player는 `score_meta.json` — 형식이 달라서 나눴다)**.** 앱 창의 주소는 실행할 때마다 포트가 바뀌고 pywebview 기본값이 비공개 모드라, localStorage는 앱에서 유지되지 않는다. 두 저장소는 동기화되지 않으며, "앱으로 옮길 설정 내보내기"(브라우저) → "브라우저 설정 가져오기"(앱)로 한 번만 옮긴다. 이미 meta.json이 있는 곡은 덮어쓰지 않는다.
+- **파일은 pywebview 내장 로컬 서버로 읽는다.** 파이썬은 파일 목록만 주고(`list_files`), HTML이 `appFile()`로 브라우저 File 흉내를 내서 기존 `groupSongFiles`/`loadProjectFromFiles`를 그대로 쓴다. 파일 인식 정규식은 HTML에만 둔다.
+- **저장은 `saveQueue`로 순서를 세우고, 곡을 불러오는 동안(`appLoading`)에는 저장하지 않는다.** pywebview는 호출마다 스레드가 따로라 순서가 뒤바뀔 수 있고, 두 곡이 섞인 상태가 저장되면 마디 지정이 날아간다. meta.json이 깨져 있으면 곡을 열지 않는다(빈 상태로 덮어쓰지 않기 위해).
+- **닫을 때의 상태는 `scores/.app_state.json`에 있다**: 보던 탭(`tab`), 탭마다 마지막으로 연 곡(`backingSong`, `scoreSong`), 메트로놈 값(`metronome`). 닫는 순간이 아니라 바뀔 때마다 저장한다(닫는 중에는 저장이 끝난다는 보장이 없다). 앱은 이 탭으로 바로 시작한다. 곡 안의 현재 마디 위치는 기억하지 않는다.
+- `app.command`는 앱이 정상 종료되면 자기 터미널 창을 닫는다. 오류로 끝나면 메시지를 볼 수 있게 창을 남긴다.
+- 재생 전 `audioCtx.resume()`이 필요하다 — WKWebView는 클릭 직후가 아닐 때 만든 AudioContext를 멈춘 상태로 둘 수 있다.
+- 전체화면은 `toggle_fullscreen` 대신 맥 창의 실제 상태를 보고 직접 전환한다(초록 버튼으로 나가면 pywebview의 상태가 어긋난다). 그래서 맥 전용이다.
 
 ## simple.html
 
@@ -34,7 +50,7 @@ Web Audio API의 lookahead 스케줄러 패턴(setTimeout으로 25ms마다 깨�
 score-player.html의 마디 지정/재생과 배킹트랙(실제 음원) 재생을 합친 도구. score-player.html은 손대지 않고 그대로 남겨뒀다 — 배킹트랙 없이 클릭 메트로놈만으로 연습하는 곡은 계속 score-player.html을 쓴다. 설계 히스토리와 이유:
 
 - **오디오 파일도 PNG처럼 `scores/곡이름/` 폴더 안에 미리 넣어둔다.** `pdf_to_png.py`가 PDF를 미리 PNG로 변환해 폴더에 저장해두는 것과 같은 패턴을, 오디오에도 그대로 적용했다. 오디오는 변환이 필요 없으니 Finder로 드래그해 폴더에 복사하면 끝이다. "폴더 불러오기" 한 번으로 `page-N.png`와 오디오 파일(mp3/wav/m4a 등, 확장자로 인식)을 동시에 읽어온다 — 매 세션 오디오를 따로 불러오는 절차를 없애기 위한 선택이다. 폴더에 오디오가 2개 이상이면 파일명 알파벳순 첫 번째를 그냥 쓴다(선택 UI를 따로 만들지 않았다).
-- **File System Access API 기반 자동 저장("프로젝트 폴더 연결")은 만들지 않았다.** score-player.html이 이미 걷어낸 것과 같은 이유(브라우저·프로토콜 의존, "서버 없음" 원칙)로, 오디오 싱크 값(BPM/박자/준비박/시작점)과 탭 마디(`lines`)를 전부 `localStorage`에만 저장한다. 저장 키는 score-player.html과 동일하게 탭 이미지 폴더 이름(songName) 기준이라, 오디오와 탭이 같은 로드 한 번으로 함께 복원된다.
+- **(브라우저로 열 때) File System Access API 기반 자동 저장("프로젝트 폴더 연결")은 만들지 않았다.** score-player.html이 이미 걷어낸 것과 같은 이유(브라우저·프로토콜 의존, "서버 없음" 원칙)로, 오디오 싱크 값(BPM/박자/준비박/시작점)과 탭 마디(`lines`)를 전부 `localStorage`에만 저장한다. 저장 키는 score-player.html과 동일하게 탭 이미지 폴더 이름(songName) 기준이라, 오디오와 탭이 같은 로드 한 번으로 함께 복원된다.
 - **재생은 합성 클릭이 아니라 실제 배킹트랙 오디오가 시간을 준다.** score-player.html의 setTimeout 기반 lookahead 클릭 스케줄러를 걷어내고, `시작점(startTime) + 마디번호 × 마디길이`로 배킹트랙 재생 시각을 마디 인덱스에 직접 매핑했다(`measureStartTime`). 그래서 음표쪼개기(subdivision)·준비마디(leadInMeasures)·클릭음 선택 같은 "클릭 전용" 개념은 전부 제거하고, 배킹트랙 오디오 자체의 준비박 구간으로 대체했다.
 - **박자는 분자/분모를 모두 정하고, BPM은 언제나 ♩(4분음표) 기준이다.** 분모를 "한 박의 단위"로만 두고 BPM을 분모 음표 기준으로 잡으면 6/8과 6/4의 타이밍이 완전히 같아져서 분모가 이름표 역할밖에 못 한다. 그래서 DAW 표준대로 BPM을 ♩에 고정하고, 한 박 길이를 `(4/분모) × 60/BPM`으로 뒀다(`beatInterval`) — 마디 길이 = 분자 × 한 박. ♩=120이면 4/4는 2.0초, 3/4·6/8은 1.5초, 7/8은 1.75초.
   - 분모가 없던 시절의 저장값은 전부 4분음표 기준이었으므로 `beatUnit ?? 4`로 이관하면 기존 곡의 타이밍이 그대로 유지된다.

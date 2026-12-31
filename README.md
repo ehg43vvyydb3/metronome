@@ -67,6 +67,12 @@ Or double-click `pdf_to_png_gui.command` for a small tkinter window with a singl
 
 Same measure-by-measure tab practice as score-player.html, but the measures follow a **real backing track** instead of a synthesized click. score-player.html stays as it is — use that when you're practicing to a click alone.
 
+#### Run as an app (macOS)
+
+Run `pip install -r requirements.txt` in `.venv` once, then double-click `app.command`. The songs in `scores/` are listed right away, with no folder picking. Songs with an audio file open in the backing-track player; songs without one are listed in score-player. Switch between backing track, score player and metronome with the tabs at the top. Settings are saved in each song folder (`meta.json` / `score_meta.json`).
+
+To bring over settings saved in a browser: open the HTML file in that browser, click "앱으로 옮길 설정 내보내기" (export), then click "브라우저 설정 가져오기" (import) in the app and pick the downloaded file. Songs that already have a `meta.json` are skipped. Opening the HTML file directly in a browser still works as before.
+
 #### Workflow
 
 1. **Prepare the folder**: put the page images *and* the audio file in the same folder — `scores/<song>/page-N.png` (from `pdf_to_png.py`, as above) plus any audio file (`.mp3`, `.wav`, `.m4a`, …) copied in from wherever you keep it. One "load folder" then picks up both at once.
@@ -167,6 +173,12 @@ python3 pdf_to_png.py "악보.pdf" out_dir 200   # 출력 폴더, DPI 직접 지
 ### backing-track-sync-editor.html
 
 score-player.html과 같은 마디 단위 탭 연습이지만, 합성 클릭 대신 **실제 배킹트랙**에 맞춰 마디가 넘어갑니다. score-player.html은 그대로 두었으니 클릭만으로 연습할 때는 계속 그걸 쓰면 됩니다.
+
+#### 앱으로 실행 (macOS)
+
+`.venv`에서 `pip install -r requirements.txt`를 한 번 실행한 뒤 `app.command`를 더블클릭합니다. 폴더를 고를 필요 없이 `scores/`의 곡 목록이 바로 뜹니다. 오디오가 있는 곡은 배킹트랙 화면에, 없는 곡은 악보 플레이어 화면에 나옵니다. 배킹트랙·악보 플레이어·메트로놈은 맨 위 탭으로 전환합니다. 설정은 각 곡 폴더에 저장됩니다(`meta.json` / `score_meta.json`).
+
+브라우저에 저장해둔 설정을 옮기려면, 쓰던 브라우저에서 HTML 파일을 열어 "앱으로 옮길 설정 내보내기"를 누르고, 앱에서 "브라우저 설정 가져오기"로 내려받은 파일을 고릅니다. 이미 `meta.json`이 있는 곡은 건너뜁니다. HTML 파일을 브라우저에서 직접 여는 방식도 그대로 쓸 수 있습니다.
 
 #### 사용 흐름
 

@@ -56,9 +56,20 @@
     width: 160px;
     vertical-align: middle;
   }
+  /* 앱 세 화면(배킹트랙/악보 플레이어/메트로놈)이 똑같이 쓰는 맨 위 탭 */
+  #tabs { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: flex; justify-content: center; background: #1d2027; font: 14px sans-serif; }
+  #tabs a { padding: 11px 20px; color: #8a8f9c; text-decoration: none; }
+  #tabs a.active { color: #fff; box-shadow: inset 0 -2px #5fd4a3; }
+  body { margin-top: 64px; }
 </style>
 </head>
 <body>
+
+<nav id="tabs">
+  <a href="backing-track-sync-editor.html">배킹트랙</a>
+  <a href="score-player.html">악보 플레이어</a>
+  <a href="simple.html" class="active">메트로놈</a>
+</nav>
 
 <h1>메트로놈</h1>
 
@@ -245,6 +256,7 @@ function scheduler() {
 
 function start() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state !== 'running') audioCtx.resume(); // 앱(WKWebView)에서 멈춘 채 만들어질 수 있다
   isPlaying = true;
   currentBeat = 0;
   currentSub = 0;
@@ -275,9 +287,26 @@ document.addEventListener('keydown', (e) => {
 function getPresets() {
   return JSON.parse(localStorage.getItem('metronomePresets') || '{}');
 }
+// 앱(app.py)의 localStorage는 끌 때 지워지므로, 앱에서는 파일에도 저장하고 켤 때 다시 채운다.
+let appApi = null;
 function savePresets(presets) {
-  localStorage.setItem('metronomePresets', JSON.stringify(presets));
+  const json = JSON.stringify(presets);
+  localStorage.setItem('metronomePresets', json);
+  if (appApi) appApi.save_presets(json).catch(err => alert('프리셋 저장 실패: ' + err.message));
 }
+window.addEventListener('pywebviewready', async () => {
+  window.pywebview.api.save_app_state(JSON.stringify({ tab: 'simple.html' })).catch(() => {});
+  try {
+    const { metronome } = await window.pywebview.api.load_app_state();
+    if (metronome) applySettings(metronome);
+    const presets = await window.pywebview.api.load_presets();
+    localStorage.setItem('metronomePresets', JSON.stringify(presets));
+    appApi = window.pywebview.api; // 읽기에 실패하면 연결하지 않는다(기존 파일을 덮어쓰지 않게)
+    refreshPresetList();
+  } catch (err) {
+    alert('프리셋을 읽지 못했습니다: ' + err.message);
+  }
+});
 function refreshPresetList() {
   const presets = getPresets();
   presetList.innerHTML = '';
@@ -290,11 +319,8 @@ function refreshPresetList() {
 }
 refreshPresetList();
 
-document.getElementById('savePreset').onclick = () => {
-  const name = presetName.value.trim();
-  if (!name) return;
-  const presets = getPresets();
-  presets[name] = {
+function currentSettings() {
+  return {
     bpm: +bpmInput.value,
     beatsPerMeasure: +beatsPerMeasureInput.value,
     subdivision: subdivisionSelect.value,
@@ -302,6 +328,45 @@ document.getElementById('savePreset').onclick = () => {
     volume: +volumeInput.value,
     clickSound: clickSoundSelect.value
   };
+}
+function applySettings(p) {
+  bpmInput.value = clampBpm(p.bpm || 120); // 치던 도중에 저장된 값일 수 있다
+  beatsPerMeasureInput.value = p.beatsPerMeasure || 4;
+  subdivisionSelect.value = p.subdivision;
+  accents = p.accents.slice();
+  volumeInput.value = p.volume ?? 100;
+  volumeValue.textContent = volumeInput.value + '%';
+  clickSoundSelect.value = p.clickSound ?? 'sine';
+  renderBeats();
+}
+
+// 앱에서는 값을 바꿀 때마다 저장해서, 닫았다 켜거나 탭을 옮겨도 그대로 이어진다.
+let saveQueue = Promise.resolve();
+let lastSaved = '';
+function saveCurrent() {
+  if (!appApi) return;
+  const json = JSON.stringify({ metronome: currentSettings() });
+  if (json === lastSaved) return;
+  lastSaved = json;
+  saveQueue = saveQueue.then(() => appApi.save_app_state(json)).catch(() => {});
+}
+document.addEventListener('click', saveCurrent);
+document.addEventListener('change', saveCurrent);
+document.addEventListener('input', saveCurrent); // 숫자를 치고 칸을 벗어나지 않은 채 닫아도 남도록
+
+// 탭을 옮길 때 저장이 끝나기 전에 화면을 떠나지 않는다.
+document.querySelectorAll('#tabs a').forEach(a => a.onclick = async (e) => {
+  e.preventDefault();
+  if (a.classList.contains('active')) return;
+  await saveQueue;
+  location.href = a.href;
+});
+
+document.getElementById('savePreset').onclick = () => {
+  const name = presetName.value.trim();
+  if (!name) return;
+  const presets = getPresets();
+  presets[name] = currentSettings();
   savePresets(presets);
   refreshPresetList();
   presetName.value = '';
@@ -311,15 +376,8 @@ document.getElementById('loadPreset').onclick = () => {
   const presets = getPresets();
   const p = presets[presetList.value];
   if (!p) return;
-  bpmInput.value = p.bpm;
-  beatsPerMeasureInput.value = p.beatsPerMeasure;
-  subdivisionSelect.value = p.subdivision;
-  accents = p.accents.slice();
-  volumeInput.value = p.volume ?? 100;
-  volumeValue.textContent = volumeInput.value + '%';
-  clickSoundSelect.value = p.clickSound ?? 'sine';
+  applySettings(p);
   presetName.value = presetList.value;
-  renderBeats();
 };
 
 document.getElementById('deletePreset').onclick = () => {
