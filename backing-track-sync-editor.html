@@ -175,24 +175,16 @@
     color:var(--sub);
   }
   .beatBox.current{background:var(--accent); color:#0e1014; border-color:var(--accent); font-weight:600;}
-  body.practice-mode .beatBox{width:64px; height:64px; line-height:64px; font-size:26px;}
-  /* 연습 속도(왼쪽) | 구간 세팅(오른쪽) 2단. 창이 좁으면 자동으로 아래로 접힌다.
-     구간 쪽 줄이 길어서(마디 입력 2개 + 버튼 5개, 약 645px) 속도는 드롭다운 하나로 좁게 둔다. */
-  #playSettings{
-    display:flex;
-    gap:20px;
-    flex-wrap:wrap;
-    align-items:flex-start;
-    margin-top:10px;
-  }
-  #speedSection{flex:0 0 165px;}
-  #speedSelect{display:block; width:100%; margin-top:6px; font-family:inherit;}
-  #playModeRows{flex:1 1 645px; min-width:0;}
+  #playSettings{margin-top:10px;}
+  /* 수시로 바꾸는 값이라 악보 바로 위에 둔다 */
+  #playPanel > #speedRow{margin-bottom:10px;}
+  #speedSelect{width:165px; font-family:inherit;}
+  #speedHint{flex:1; margin:0;}
   .modeRow{margin-bottom:4px; white-space:nowrap;}
   /* "전체 재생"과 "일부 재생 N"은 글자 폭이 달라서, 라디오 칸 폭을 고정해야
      뒤따르는 준비박·반복 체크박스가 줄마다 같은 세로선에 맞춰진다. */
   .modeRow > label{display:inline-block; vertical-align:middle;}
-  .modeRow > label:first-child{width:84px;}
+  .modeRow > label:first-child{width:96px;}
   .modeRow input[type=radio], .modeRow input[type=checkbox]{vertical-align:middle; margin:0 4px 0 0;}
   /* 맨 윗줄의 ▲, 맨 아랫줄의 ▼는 갈 곳이 없으니 자리만 남기고 숨긴다 */
   #rangeRows .modeRow:first-child [data-up], #rangeRows .modeRow:last-child [data-down] { visibility: hidden; }
@@ -215,16 +207,27 @@
   body.practice-mode{max-width: none; margin: 0;}
   body.practice-mode > *:not(#playPanel){display:none !important;}
   body.practice-mode #playPanel .practiceHide{display:none !important;}
-  body.practice-mode #playPanel{margin:0; padding:0;}
-  body.practice-mode #playCanvas,
-  body.practice-mode #playPanel > .row{max-width: none; margin-left: 0; margin-right: 0;}
+  body.practice-mode #playPanel{margin:0; padding:0 0 0 104px; border-color:transparent; background:none;}
+  body.practice-mode #playCanvas{max-width:none;}
+  /* 전체화면 연습: 버튼과 박 카운트를 왼쪽 여백에 세로로 둔다. 폭을 바꾸면 computeOptimalPracticeWidth의 여백도 같이 바꾼다 */
+  body.practice-mode #playPanel #playControls {
+    position: fixed; left: 12px; top: 16px; bottom: 16px; width: 96px;
+    display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start;
+    gap: 8px; margin: 0;
+  }
+  body.practice-mode #playControls button { padding: 8px 2px; white-space: nowrap; }
+  body.practice-mode #practiceTempo { white-space: pre-line; text-align: center; font-size: 16px; margin-bottom: 4px; }
+  body.practice-mode #beatBoxes { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: center; gap: 8px; flex: 1; min-height: 0; margin: 8px 0 0; }
+  /* 박자가 많으면 세로로 다 들어가게 줄어든다 */
+  body.practice-mode .beatBox { flex: 0 1 64px; min-height: 0; width: 64px; display: flex; align-items: center; justify-content: center; font-size: 26px; line-height: 1; }
   /* 앱 세 화면(배킹트랙/악보 플레이어/메트로놈)이 똑같이 쓰는 맨 위 탭 */
   #tabs { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: flex; justify-content: center; background: #1d2027; font: 14px sans-serif; }
   #tabs a { padding: 11px 20px; color: #8a8f9c; text-decoration: none; }
   #tabs a.active { color: #fff; box-shadow: inset 0 -2px #5fd4a3; }
   body{padding-top:56px;}
   body.practice-mode{padding-top:16px;}
-  #exitPracticeBtn{position:fixed; top:10px; right:10px; z-index:10;}
+  /* 전체화면에서는 속도 드롭다운이 숨으므로 지금 속도를 여기에 보여준다 */
+  body:not(.practice-mode) #practiceTempo{display:none;}
 </style>
 </head>
 <body>
@@ -354,32 +357,33 @@
     <span class="hint">준비박 = 오디오 싱크의 박자 1마디(<span id="countInBeatsShow">4</span>박). 연습 속도·준비박·반복은 재생 범위마다 따로 저장된다.</span>
   </div>
   <div id="playSettings" class="practiceHide">
-    <div id="speedSection">
-      <label for="speedSelect">연습 속도</label>
-      <select id="speedSelect"></select>
-      <p class="hint" id="speedHint" style="margin-top:6px;"></p>
-    </div>
     <div id="playModeRows">
       <div class="modeRow">
-        <label><input type="radio" name="playMode" value="all" checked> 전체 재생</label>
+        <label><input type="radio" name="playMode" value="all" checked> 전체 재생 (0)</label>
         <label style="width:auto"><input type="checkbox" data-countin="all" checked> 준비박</label>
         <label style="width:auto"><input type="checkbox" data-loop="all"> 반복</label>
       </div>
       <div id="rangeRows"></div>
       <div class="modeRow">
-        <button id="addRangeBtn">+ 구간 추가</button>
+        <button id="addRangeBtn" title="최대 9개">+ 구간 추가</button>
       </div>
     </div>
   </div>
-  <div class="row">
-    <button id="startStop" class="primary">시작</button>
-    <button id="resetToStart">처음으로</button>
-    <button id="fullscreenBtn" class="practiceHide">전체화면 연습</button>
-    <button id="exitPracticeBtn" class="hidden">연습 종료</button>
+  <div class="row" id="playControls">
+    <span id="practiceTempo"></span>
+    <button id="startStop" class="primary">시작 (Space)</button>
+    <button id="resetToStart">처음으로 (B)</button>
+    <button id="fullscreenBtn" class="practiceHide">전체화면 연습 (F)</button>
+    <button id="exitPracticeBtn" class="hidden">연습 종료 (F)</button>
     <span id="measureLabel" class="practiceHide">마디</span>
     <input type="number" id="measureJumpInput" min="1" value="1" class="narrow practiceHide">
     <span class="practiceHide">/ <span id="measureTotal">0</span></span>
     <div id="beatBoxes"></div>
+  </div>
+  <div class="row practiceHide" id="speedRow">
+    <label for="speedSelect">연습 속도 (느리게 - / 빠르게 =)</label>
+    <select id="speedSelect"></select>
+    <span class="hint" id="speedHint"></span>
   </div>
   <canvas id="playCanvas" width="760" height="400"></canvas>
 </div>
@@ -510,6 +514,7 @@ const measureTotalEl = document.getElementById('measureTotal');
 const countInBeatsShow = document.getElementById('countInBeatsShow');
 const beatBoxesEl = document.getElementById('beatBoxes');
 const speedSelect = document.getElementById('speedSelect');
+const practiceTempoEl = document.getElementById('practiceTempo');
 const speedHint = document.getElementById('speedHint');
 
 // 연습 속도·준비박·구간 반복은 재생 범위(전체/일부 N)마다 따로 둔다 — 범위를 바꾸면 그 범위의 설정이 적용된다.
@@ -571,6 +576,7 @@ function addRangeRow() {
     loop: row.querySelector('[data-loop]')
   };
   RANGE_KEYS.push(key);
+  updateAddRangeBtn();
 
   row.querySelector('input[type=radio]').addEventListener('change', onPlayModeChange);
   modeOptionInputs[key].countIn.addEventListener('change', saveState);
@@ -591,6 +597,7 @@ function removeLastRangeRow() {
   if (!key) return;
   if (getPlayMode() === key) setPlayMode('all');
   rangeInputs[key].row.remove();
+  updateAddRangeBtn();
   delete rangeInputs[key];
   delete modeOptionInputs[key];
   delete modeSpeeds[key];
@@ -599,6 +606,11 @@ function removeLastRangeRow() {
 function setRangeCount(n) {
   while (RANGE_KEYS.length > 0) removeLastRangeRow();
   for (let i = 0; i < n; i++) addRangeRow();
+}
+
+// 단축키가 1~9라서 9개까지만 추가할 수 있다. 예전에 더 많이 저장해둔 곡은 지우지 않고 그대로 연다.
+function updateAddRangeBtn() {
+  document.getElementById('addRangeBtn').disabled = RANGE_KEYS.length >= 9;
 }
 
 document.getElementById('addRangeBtn').onclick = () => {
@@ -1458,7 +1470,7 @@ function handlePlaybackNaturalEnd() {
 
 function syncPlayButtonLabels() {
   playBtn.textContent = isPlaying ? '⏸ 정지' : '▶ 재생';
-  startStopBtn.textContent = isPlaying ? '정지' : '시작';
+  startStopBtn.textContent = isPlaying ? '정지 (Space)' : '시작 (Space)';
 }
 
 function updateCurTimeDisplay() {
@@ -2205,6 +2217,14 @@ playCanvas.onclick = (e) => {
 // 연습 속도 목록은 폴더에 실제로 있는 speed-N 파일에서 만든다.
 // 임의의 속도를 즉석에서 만들 수 없으니(그러려면 음정이 변하는 playbackRate뿐),
 // 미리 변환해둔 것만 고를 수 있게 하는 게 정직하고 헷갈리지 않는다.
+// 전체화면 왼쪽 줄에 지금 재생 범위와 속도를 보여준다
+function showPracticeTempo() {
+  const key = getPlayMode();
+  const name = key === 'all' ? '전체 재생' : '일부 재생 ' + key.slice(4);
+  const speed = (speedSelect.selectedOptions[0]?.text ?? '').replace(' · ', '\n');
+  practiceTempoEl.textContent = name + '\n' + speed;
+}
+
 function renderSpeedSelect() {
   speedSelect.innerHTML = '';
   // 100은 원본 재생이라 speed-100 파일이 있어도 쓰지 않는다(항목 중복 방지).
@@ -2214,6 +2234,7 @@ function renderSpeedSelect() {
     speedSelect.add(new Option(`${pct}% · ${bpm} BPM`, pct));
   }
   speedSelect.value = activeSpeed;
+  showPracticeTempo();
   speedHint.textContent = speedError || (speedFiles.size === 0
     ? '느린 버전이 없습니다. stretch_audio.py로 미리 만들어 폴더에 넣으면(scores/곡이름/speed-80.mp3 등, 확장자는 원본을 따릅니다) 음정 그대로 느리게 연습할 수 있습니다.'
     : '음정은 그대로 유지됩니다(stretch_audio.py로 미리 변환해둔 파일 재생).');
@@ -2223,6 +2244,14 @@ speedSelect.onchange = () => {
   speedSelect.blur(); // 포커스가 남으면 스페이스바가 재생/정지 대신 드롭다운을 연다
   selectSpeed(+speedSelect.value);
 };
+
+// 단축키용: 드롭다운에서 한 칸 옮긴다(빠른 순이라 -1이 빠르게). 기본 파일 구성이면 한 칸이 5%다.
+function stepSpeed(step) {
+  const next = speedSelect.options[speedSelect.selectedIndex + step];
+  if (!next) return;
+  speedSelect.value = next.value; // 디코딩을 기다리는 중에 또 눌러도 여기서부터 이어서 움직인다
+  selectSpeed(+next.value);
+}
 
 // pct(100 제외)에 해당하는 느린 버전 오디오를 디코딩해서 speedBuffers에 캐시한다.
 // 이미 캐시돼 있으면 즉시 true. 파일이 없거나 디코딩에 실패하면 false.
@@ -2263,11 +2292,15 @@ function applySpeed(pct) {
 }
 
 // 속도 드롭다운: 지금 선택된 재생 범위의 속도를 바꾼다.
+const lastSpeedRequest = {}; // 범위별로 마지막에 고른 속도
 async function selectSpeed(pct) {
   const key = getPlayMode();
   const buffers = speedBuffers;
-  if (!(await ensureSpeedBuffer(pct))) { renderSpeedSelect(); return; }
+  lastSpeedRequest[key] = pct;
+  const ok = await ensureSpeedBuffer(pct);
   if (buffers !== speedBuffers) return; // 디코딩 도중 다른 곡을 불러왔다
+  if (lastSpeedRequest[key] !== pct) return; // 디코딩 도중 다른 속도를 또 골랐다
+  if (!ok) { renderSpeedSelect(); return; }
   modeSpeeds[key] = pct;
   saveState();
   // 디코딩 도중 범위를 또 바꿨으면 저장만 하고, 재생에는 지금 범위의 속도를 그대로 둔다.
@@ -2358,10 +2391,11 @@ function playbackFrameLoop() {
 document.addEventListener('keydown', (e) => {
   if (e.code !== 'Space') return;
   const el = document.activeElement;
-  if (el.tagName === 'SELECT' || el.tagName === 'BUTTON') return;
+  if (el.tagName === 'SELECT') return;
   if (el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'checkbox' || el.type === 'radio')) return;
   if (mode !== 'play') return;
   e.preventDefault();
+  if (el.tagName === 'BUTTON') el.blur(); // 방금 클릭한 버튼이 스페이스로 또 눌리지 않게
   isPlaying ? stopMeasurePlayback() : startMeasurePlayback();
 });
 
@@ -2377,12 +2411,10 @@ resetToStartBtn.onclick = () => {
 // 나머지 UI 숨김은 CSS(body.practice-mode 규칙)가 전담하고, 여기서는
 // body 클래스 토글 + 전체화면 API + 캔버스 폭 재계산만 담당한다.
 function computeOptimalPracticeWidth() {
-  const margin = 24;
-  const maxByWidth = window.innerWidth - margin;
+  const maxByWidth = window.innerWidth - 140; // 왼쪽 버튼 줄(96px) + 여백
 
-  // 캔버스 위쪽(버튼 줄 + 여백)은 실제 위치로 재고, 아래로는 테두리(2px)+여유만 남긴다.
-  const canvasTop = playCanvas.getBoundingClientRect().top;
-  const availableHeight = Math.max(200, window.innerHeight - canvasTop - 2 - 12);
+  // 버튼 줄이 위에 있던 때(높이 91px)와 같은 탭 크기를 유지하려고 그만큼은 계속 비워둔다.
+  const availableHeight = Math.max(200, window.innerHeight - 91 - 2 - 12);
 
   // 지금 보이는 3줄만이 아니라 곡 전체에서 가장 높은 3줄 창을 기준으로 폭을 정한다 —
   // 안 그러면 재생 중에 세로로 더 긴 줄들이 있는 창으로 넘어갈 때 아래가 잘린다.
@@ -2421,6 +2453,7 @@ function updatePlayCanvasWidth() {
 function enterPracticeFullscreen() {
   if (lines.length === 0 || !audioBuffer) return;
   practiceMode = true;
+  showPracticeTempo();
   document.body.classList.add('practice-mode');
   exitPracticeBtn.classList.remove('hidden');
   if (appApi) {
@@ -2450,6 +2483,24 @@ document.addEventListener('keydown', (e) => {
 });
 fullscreenBtn.onclick = enterPracticeFullscreen;
 exitPracticeBtn.onclick = exitPracticeFullscreen;
+// 전체화면 f, 처음으로 b, 속도 올리기 =, 내리기 -, 전체 재생 0, 일부 재생 1~9. 한글 입력 상태에서도 되도록 글자가 아니라 키 위치(code)로 본다.
+document.addEventListener('keydown', (e) => {
+  const digit = e.code.match(/^(?:Digit|Numpad)(\d)$/)?.[1];
+  if (!digit && !['KeyF', 'KeyB', 'Equal', 'Minus'].includes(e.code)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || mode !== 'play') return;
+  const el = document.activeElement;
+  if (el.tagName === 'SELECT' || (el.tagName === 'INPUT' && el.type === 'text')) return;
+  if (digit && el.tagName === 'INPUT' && el.type === 'number') return; // 숫자 칸에서는 그냥 숫자 입력
+  e.preventDefault();
+  if (digit) {
+    el.blur(); // 라디오·체크박스에 포커스가 남아 있으면 이어서 누르는 스페이스가 안 먹는다
+    document.querySelector(`input[name="playMode"][value="${digit === '0' ? 'all' : 'once' + digit}"]`)?.click(); // 없는 구간이면 무시
+  } else if (e.code === 'KeyB') resetToStartBtn.click();
+  else if (e.code === 'Equal') stepSpeed(-1);
+  else if (e.code === 'Minus') stepSpeed(1);
+  else if (practiceMode) exitPracticeFullscreen();
+  else enterPracticeFullscreen();
+});
 
 // ===== 모드 전환 =====
 modeAudioBtn.onclick = () => setMode('audio');

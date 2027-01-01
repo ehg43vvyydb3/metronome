@@ -12,8 +12,7 @@
   }
   h1 { font-size: 20px; }
   fieldset { margin-bottom: 16px; }
-  .twoCol { display: flex; gap: 16px; margin-bottom: 16px; }
-  .twoCol > fieldset { flex: 1; margin-bottom: 0; }
+  #bpmRow { margin-bottom: 10px; }
   label { display: inline-block; width: 110px; }
   #bpm { width: 60px; font-size: 16px; }
   #status { color: #555; font-size: 13px; min-height: 18px; }
@@ -21,6 +20,15 @@
   #playCanvas { cursor: pointer; }
   #modeButtons button.active { background: #333; color: #fff; }
   .hidden { display: none; }
+  /* 버튼 크기는 backing-track-sync-editor.html과 같게 맞춘다 (border를 지정해야 기본 모양 대신 padding이 그대로 먹는다) */
+  button {
+    box-sizing: border-box;
+    padding: 8px 12px;
+    font-size: 13px;
+    border: 1px solid #888;
+    border-radius: 6px;
+    cursor: pointer;
+  }
   .floatingCtrl {
     position: absolute;
     transform: translateX(-50%);
@@ -65,7 +73,7 @@
     vertical-align: middle;
   }
   .modeRow { margin-bottom: 4px; white-space: nowrap; }
-  .modeRow label { width: 100px; }
+  .modeRow label { width: 115px; }
   /* 맨 윗줄의 ▲, 맨 아랫줄의 ▼는 갈 곳이 없으니 자리만 남기고 숨긴다 */
   #rangeRows .modeRow:first-child [data-up], #rangeRows .modeRow:last-child [data-down] { visibility: hidden; }
   /* 앱 세 화면(배킹트랙/악보 플레이어/메트로놈)이 똑같이 쓰는 맨 위 탭 */
@@ -73,6 +81,23 @@
   #tabs a { padding: 11px 20px; color: #8a8f9c; text-decoration: none; }
   #tabs a.active { color: #fff; box-shadow: inset 0 -2px #5fd4a3; }
   body { margin-top: 64px; }
+  body.practice-mode { max-width: none; margin: 0; padding: 16px 12px 0; }
+  body.practice-mode > *:not(#playPanel), body.practice-mode .practiceHide { display: none !important; }
+  body:not(.practice-mode) #practiceTempo { display: none; }
+  body.practice-mode #playPanel { padding-left: 108px; }
+  /* 전체화면 연습: 버튼과 박 카운트를 왼쪽 여백에 세로로 둔다. 폭을 바꾸면 computeOptimalPracticeWidth의 여백도 같이 바꾼다 */
+  body.practice-mode #playPanel #playControls {
+    position: fixed; left: 12px; top: 16px; bottom: 16px; width: 96px;
+    display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start;
+    gap: 8px; margin: 0;
+  }
+  body.practice-mode #playControls button { padding: 8px 2px; white-space: nowrap; }
+  body.practice-mode #practiceTempo { white-space: pre-line; text-align: center; font-size: 16px; margin-bottom: 4px; }
+  body.practice-mode #beatIndicator { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: center; gap: 8px; flex: 1; min-height: 0; margin: 8px 0 0; }
+  /* 박자가 많으면 세로로 다 들어가게 줄어든다 */
+  body.practice-mode .beatBox { flex: 0 1 64px; min-height: 0; width: 64px; display: flex; align-items: center; justify-content: center; font-size: 26px; line-height: 1; }
+  body.practice-mode #playControls > div { display: contents; }
+  body.practice-mode #playCanvas { margin: 0 auto; }
 </style>
 </head>
 <body>
@@ -98,16 +123,6 @@
   <div id="folderPickArea" class="hint"></div>
 </fieldset>
 
-<div class="twoCol">
-<fieldset>
-  <legend>BPM <span id="bpmModeLabel">(전체 재생)</span></legend>
-  <button id="bpmMinus5">-5</button>
-  <button id="bpmMinus1">-1</button>
-  <input type="number" id="bpm" value="105" min="20" max="300">
-  <button id="bpmPlus1">+1</button>
-  <button id="bpmPlus5">+5</button>
-</fieldset>
-
 <fieldset>
   <legend>박자</legend>
   <label>박 수 (몇/4)</label>
@@ -123,7 +138,6 @@
   <label>준비마디</label>
   <input type="number" id="leadInMeasures" value="1" min="1" max="4">
 </fieldset>
-</div>
 
 <fieldset>
   <legend>소리</legend>
@@ -172,42 +186,57 @@
 </div>
 
 <div id="playPanel" class="hidden">
-  <p class="hint">준비박 = 위 "준비마디" 수만큼. BPM·준비박·반복은 재생 범위마다 따로 저장됩니다(위 BPM 칸은 지금 선택된 범위의 값).</p>
-  <div id="playModeRows">
+  <p class="hint practiceHide">준비박 = 위 "준비마디" 수만큼. BPM·준비박·반복은 재생 범위마다 따로 저장됩니다(악보 바로 위 BPM 칸은 지금 선택된 범위의 값).</p>
+  <div id="playModeRows" class="practiceHide">
     <div class="modeRow">
-      <label><input type="radio" name="playMode" value="all" checked> 전체 재생</label>
+      <label><input type="radio" name="playMode" value="all" checked> 전체 재생 (0)</label>
       <label style="width:auto"><input type="checkbox" data-countin="all"> 준비박</label>
       <label style="width:auto"><input type="checkbox" data-loop="all"> 반복</label>
     </div>
     <div id="rangeRows"></div>
     <div class="modeRow">
-      <button id="addRangeBtn">+ 구간 추가</button>
+      <button id="addRangeBtn" title="최대 9개">+ 구간 추가</button>
     </div>
   </div>
-  <div class="modeRow" style="margin-top:8px">
+  <div class="modeRow practiceHide" style="margin-top:8px">
     <label>재생 순서</label>
     <input type="text" id="playOrder" style="width:300px" placeholder="비우면 1번부터 끝까지">
     <span id="playOrderError" style="color:#c0392b; font-size:13px"></span>
   </div>
-  <p class="hint" style="margin-top:2px">
+  <p class="hint practiceHide" style="margin-top:2px">
     반복 기호가 있으면 실제로 연주하는 마디 순서를 적으세요. 예: 5~8 반복 → <code>1-8, 5-</code> /
     1~4 반복 + 2번 엔딩이 5 → <code>1-4, 1-3, 5-</code> ("5-"는 5번부터 끝까지)
   </p>
   <div id="playControls">
     <div>
-      <button id="startStop">시작</button>
-      <button id="resetToStart">처음으로</button>
-      <span id="measureLabel">마디</span>
-      <input type="number" id="measureJumpInput" min="1" value="1" style="width:50px">
-      / <span id="measureTotal">0</span>
+      <span id="practiceTempo"></span>
+      <button id="startStop">시작 (Space)</button>
+      <button id="resetToStart">처음으로 (B)</button>
+      <button id="fullscreenBtn" class="practiceHide">전체화면 연습 (F)</button>
+      <button id="exitPracticeBtn" class="hidden">연습 종료 (F)</button>
+      <span class="practiceHide">
+        <span id="measureLabel">마디</span>
+        <input type="number" id="measureJumpInput" min="1" value="1" style="width:50px">
+        / <span id="measureTotal">0</span>
+      </span>
     </div>
     <span id="beatIndicator"></span>
+  </div>
+  <div id="bpmRow" class="practiceHide">
+    BPM <span id="bpmModeLabel">(전체 재생)</span>
+    <button id="bpmMinus5">-5 (-)</button>
+    <button id="bpmMinus1">-1</button>
+    <input type="number" id="bpm" value="105" min="20" max="300">
+    <button id="bpmPlus1">+1</button>
+    <button id="bpmPlus5">+5 (=)</button>
   </div>
   <canvas id="playCanvas" width="760" height="400"></canvas>
 </div>
 
 <script>
 const CANVAS_WIDTH = 760;
+let playCanvasWidth = CANVAS_WIDTH; // 재생용 탭 폭 — 전체화면 연습에서만 커진다
+let practiceMode = false;
 const PNG_NAME_RE = /^page-\d+\.png$/i;
 const AUDIO_EXT_RE = /\.(mp3|wav|m4a|ogg|flac|aac|aiff|aif)$/i;
 
@@ -312,12 +341,19 @@ function showModeBpm() {
   const key = getPlayMode();
   bpmInput.value = modeBpms[key] ?? modeBpms.all;
   bpmModeLabelEl.textContent = `(${modeLabel(key)})`;
+  showPracticeTempo();
 }
 
 function setModeBpm(v) {
   bpmInput.value = clampBpm(v);
   modeBpms[getPlayMode()] = +bpmInput.value;
+  showPracticeTempo();
   saveState();
+}
+
+// 전체화면에서는 BPM 칸이 숨으므로 시작 버튼 줄에 지금 재생 범위와 BPM을 보여준다
+function showPracticeTempo() {
+  document.getElementById('practiceTempo').textContent = modeLabel(getPlayMode()) + '\n' + bpmInput.value + ' BPM';
 }
 
 function onPlayModeChange() {
@@ -363,6 +399,7 @@ function addRangeRow() {
   };
   modeBpms[key] = modeBpms.all; // 새 구간은 전체 재생 BPM에서 시작
   RANGE_KEYS.push(key);
+  updateAddRangeBtn();
 
   row.querySelector('input[type=radio]').addEventListener('change', onPlayModeChange);
   modeOptionInputs[key].countIn.addEventListener('change', saveState);
@@ -383,6 +420,7 @@ function removeLastRangeRow() {
   if (!key) return;
   if (getPlayMode() === key) setPlayMode('all');
   rangeInputs[key].row.remove();
+  updateAddRangeBtn();
   delete rangeInputs[key];
   delete modeOptionInputs[key];
   delete modeBpms[key];
@@ -391,6 +429,11 @@ function removeLastRangeRow() {
 function setRangeCount(n) {
   while (RANGE_KEYS.length > 0) removeLastRangeRow();
   for (let i = 0; i < n; i++) addRangeRow();
+}
+
+// 단축키가 1~9라서 9개까지만 추가할 수 있다. 예전에 더 많이 저장해둔 곡은 지우지 않고 그대로 연다.
+function updateAddRangeBtn() {
+  document.getElementById('addRangeBtn').disabled = RANGE_KEYS.length >= 9;
 }
 
 document.getElementById('addRangeBtn').onclick = () => {
@@ -437,7 +480,7 @@ function moveRangeRow(key, dir) {
   const sel = getPlayMode();
   if (sel === a) setPlayMode(b);
   else if (sel === b) setPlayMode(a);
-  showModeBpm(); // 범례의 범위 번호를 맞춘다(BPM 값은 같다)
+  showModeBpm(); // BPM 칸 옆 범위 번호를 맞춘다(BPM 값은 같다)
   saveState();
 }
 
@@ -1332,7 +1375,7 @@ function computeLineInfos(startLine, count) {
   let y = 0;
   const infos = [];
   windowLines.forEach((line, idx) => {
-    const scaleFactor = CANVAS_WIDTH / line.box.w;
+    const scaleFactor = playCanvasWidth / line.box.w;
     const dh = line.box.h * scaleFactor;
     infos.push({ line, globalLineIdx: startLine + idx, y, dh, scaleFactor });
     y += dh + gap;
@@ -1341,7 +1384,7 @@ function computeLineInfos(startLine, count) {
   const missing = count - windowLines.length;
   if (missing > 0 && windowLines.length > 0) {
     const lastLine = windowLines[windowLines.length - 1];
-    const lastDh = lastLine.box.h * (CANVAS_WIDTH / lastLine.box.w);
+    const lastDh = lastLine.box.h * (playCanvasWidth / lastLine.box.w);
     totalHeight += missing * (lastDh + gap);
   }
   return { infos, totalHeight };
@@ -1353,7 +1396,7 @@ function drawLineInfosToCanvas(ctx, infos) {
     ctx.drawImage(
       img,
       info.line.box.x, info.line.box.y, info.line.box.w, info.line.box.h,
-      0, info.y, CANVAS_WIDTH, info.dh
+      0, info.y, playCanvasWidth, info.dh
     );
     drawDisabledMeasureOverlay(ctx, info);
   });
@@ -1380,7 +1423,7 @@ function animateLineSlide(oldStart, newStart) {
     if (infos.length === 0 || !infos[targetIdx]) { resolve(); return; }
 
     const strip = document.createElement('canvas');
-    strip.width = CANVAS_WIDTH;
+    strip.width = playCanvasWidth;
     strip.height = totalHeight;
     drawLineInfosToCanvas(strip.getContext('2d'), infos);
 
@@ -1412,7 +1455,7 @@ function renderPlayWindow() {
   const { infos: drawInfos, totalHeight } = computeLineInfos(windowStartLine, 3);
   lastDrawInfos = drawInfos;
   const ctx = playCanvas.getContext('2d');
-  playCanvas.width = CANVAS_WIDTH;
+  playCanvas.width = playCanvasWidth;
   playCanvas.height = totalHeight;
   ctx.clearRect(0, 0, playCanvas.width, playCanvas.height);
   drawLineInfosToCanvas(ctx, drawInfos);
@@ -1546,7 +1589,8 @@ function setMode(m) {
   }
 }
 
-document.getElementById('resetToStart').onclick = () => {
+const resetToStartBtn = document.getElementById('resetToStart');
+resetToStartBtn.onclick = () => {
   if (isPlaying) stopPlayback();
   const { start0 } = getLoopBounds();
   updateMeasureDisplay(start0);
@@ -1710,7 +1754,7 @@ function startPlayback() {
   updateMeasureDisplay(measureIdx);
   highlightBeatIndicator(0);
   scheduler();
-  startStopBtn.textContent = '정지';
+  startStopBtn.textContent = '정지 (Space)';
   if (!playheadRafId) playheadRafId = requestAnimationFrame(playheadFrameLoop);
 }
 
@@ -1725,7 +1769,7 @@ function playheadFrameLoop() {
 function stopPlayback() {
   isPlaying = false;
   clearTimeout(timerId);
-  startStopBtn.textContent = '시작';
+  startStopBtn.textContent = '시작 (Space)';
   highlightBeatIndicator(-1);
   leadInRemaining = 0;
   leadInBlinkOn = true;
@@ -1743,10 +1787,11 @@ startStopBtn.onclick = () => {
 document.addEventListener('keydown', (e) => {
   if (e.code !== 'Space') return;
   const el = document.activeElement;
-  if (el.tagName === 'SELECT' || el.tagName === 'BUTTON') return;
+  if (el.tagName === 'SELECT') return;
   if (el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'checkbox' || el.type === 'radio')) return;
   if (mode !== 'play') return;
   e.preventDefault();
+  if (el.tagName === 'BUTTON') el.blur(); // 방금 클릭한 버튼이 스페이스로 또 눌리지 않게
   if (isPlaying) stopPlayback(); else startPlayback();
 });
 
@@ -1757,6 +1802,95 @@ document.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   e.preventDefault();
   deleteSelectedLine();
+});
+
+// ===== 전체화면 연습 모드 (backing-track-sync-editor.html과 같은 방식) =====
+const fullscreenBtn = document.getElementById('fullscreenBtn');
+const exitPracticeBtn = document.getElementById('exitPracticeBtn');
+function computeOptimalPracticeWidth() {
+  const maxByWidth = window.innerWidth - 140; // 왼쪽 버튼 줄(96px) + 여백
+
+  // 버튼 줄이 위에 있던 때(높이 91px)와 같은 탭 크기를 유지하려고 그만큼은 계속 비워둔다.
+  const availableHeight = Math.max(200, window.innerHeight - 91 - 2 - 12);
+
+  // 지금 보이는 3줄만이 아니라 곡 전체에서 가장 높은 3줄 창을 기준으로 폭을 정한다 —
+  // 안 그러면 재생 중에 세로로 더 긴 줄들이 있는 창으로 넘어갈 때 아래가 잘린다.
+  // 폭을 창마다 바꾸면 페이지가 넘어갈 때마다 탭 크기가 들쭉날쭉해지므로 하나로 고정한다.
+  const prevWidth = playCanvasWidth;
+  const w1 = 100, w2 = 1000;
+  let h1 = 0, h2 = 0;
+  for (let s = 0; s < lines.length; s++) {
+    playCanvasWidth = w1;
+    const a = computeLineInfos(s, 3).totalHeight;
+    playCanvasWidth = w2;
+    const b = computeLineInfos(s, 3).totalHeight;
+    if (b > h2) { h1 = a; h2 = b; }
+  }
+  playCanvasWidth = prevWidth;
+
+  const slope = (h2 - h1) / (w2 - w1);
+  const intercept = h1 - slope * w1;
+
+  const maxByHeight = slope > 0
+    ? Math.floor((availableHeight - intercept) / slope)
+    : maxByWidth;
+  return Math.max(320, Math.min(maxByWidth, maxByHeight, 2000));
+}
+
+function updatePlayCanvasWidth() {
+  playCanvasWidth = practiceMode ? computeOptimalPracticeWidth() : CANVAS_WIDTH;
+  if (mode === 'play') renderPlayWindow();
+}
+function enterPracticeFullscreen() {
+  if (lines.length === 0) return;
+  practiceMode = true;
+  showPracticeTempo();
+  document.body.classList.add('practice-mode');
+  exitPracticeBtn.classList.remove('hidden');
+  if (appApi) {
+    appApi.set_fullscreen(true);
+  } else if (document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
+  updatePlayCanvasWidth();
+}
+function exitPracticeFullscreen() {
+  practiceMode = false;
+  document.body.classList.remove('practice-mode');
+  exitPracticeBtn.classList.add('hidden');
+  if (appApi) appApi.set_fullscreen(false);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  updatePlayCanvasWidth();
+}
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && practiceMode) exitPracticeFullscreen();
+});
+window.addEventListener('resize', () => { if (practiceMode) updatePlayCanvasWidth(); });
+// 브라우저는 Esc로 전체화면을 알아서 나가지만 앱 창은 직접 처리해야 한다.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !appApi || !practiceMode) return;
+  e.preventDefault();
+  exitPracticeFullscreen();
+});
+fullscreenBtn.onclick = enterPracticeFullscreen;
+exitPracticeBtn.onclick = exitPracticeFullscreen;
+// 전체화면 f, 처음으로 b, 속도 올리기 =, 내리기 -, 전체 재생 0, 일부 재생 1~9. 한글 입력 상태에서도 되도록 글자가 아니라 키 위치(code)로 본다.
+document.addEventListener('keydown', (e) => {
+  const digit = e.code.match(/^(?:Digit|Numpad)(\d)$/)?.[1];
+  if (!digit && !['KeyF', 'KeyB', 'Equal', 'Minus'].includes(e.code)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || mode !== 'play') return;
+  const el = document.activeElement;
+  if (el.tagName === 'SELECT' || (el.tagName === 'INPUT' && el.type === 'text')) return;
+  if (digit && el.tagName === 'INPUT' && el.type === 'number') return; // 숫자 칸에서는 그냥 숫자 입력
+  e.preventDefault();
+  if (digit) {
+    el.blur(); // 라디오·체크박스에 포커스가 남아 있으면 이어서 누르는 스페이스가 안 먹는다
+    document.querySelector(`input[name="playMode"][value="${digit === '0' ? 'all' : 'once' + digit}"]`)?.click(); // 없는 구간이면 무시
+  } else if (e.code === 'KeyB') resetToStartBtn.click();
+  else if (e.code === 'Equal') setModeBpm(+bpmInput.value + 5);
+  else if (e.code === 'Minus') setModeBpm(+bpmInput.value - 5);
+  else if (practiceMode) exitPracticeFullscreen();
+  else enterPracticeFullscreen();
 });
 
 setMode('annotate');
